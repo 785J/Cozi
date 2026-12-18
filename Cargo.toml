@@ -1,0 +1,89 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/cozi-core",
+    "crates/cozi-secrets",
+    "crates/cozi-storage",
+    "crates/cozi-network",
+    "crates/cozi-providers/tmdb",
+    "crates/cozi-providers/enrichers",
+    "crates/cozi-images",
+    "crates/cozi-player",
+    "crates/cozi-engine",
+    "crates/cozi-cli",
+    "crates/cozi-theme",
+    "crates/cozi-ui",
+    "crates/cozi-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+# UI toolkit
+slint = { version = "=1.19.1", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-femtovg",
+    "unstable-winit-030",
+] }
+slint-build = "=1.19.1"
+
+# Async & Concurrency
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "fs"] }
+tokio-util = "0.7"
+flume = "0.12"
+async-trait = "0.1"
+
+# HTTP & Networking
+reqwest = { version = "0.13", default-features = false, features = [
+    "rustls",
+    "http2",
+    "gzip",
+    "brotli",
+    "json",
+    "query",
+    "socks",
+    "system-proxy",
+    "stream",
+    "charset",
+] }
+
+# Storage
+rusqlite = { version = "0.44", features = ["bundled", "backup"] }
+directories = "6"
+
+# Image Pipeline
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+moka = { version = "0.12", features = ["future"] }
+
+# Serialization & Utilities
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+bytes = "1"
+sha2 = "0.11"
+rand = "0.9"
+url = { version = "2", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+
+# CLI, Error Handling & Logging
+clap = { version = "4", features = ["derive"] }
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Internal workspace crates
+cozi-core = { path = "crates/cozi-core" }
+cozi-secrets = { path = "crates/cozi-secrets" }
+cozi-storage = { path = "crates/cozi-storage" }
+cozi-network = { path = "crates/cozi-network" }
+cozi-tmdb = { path = "crates/cozi-providers/tmdb" }
+cozi-enrichers = { path = "crates/cozi-providers/enrichers" }
+cozi-images = { path = "crates/cozi-images" }
+
+cozi-engine = { path = "crates/cozi-engine" }
+cozi-ui = { path = "crates/cozi-ui" }

@@ -1,0 +1,199 @@
+import { MediaSummary } from "../models.slint";
+import { Theme } from "../../../cozi-theme/ui/theme.slint";
+
+export component MediaCard inherits Rectangle {
+    in property <MediaSummary> item;
+    in property <length> card-width: 180px;
+    callback info-requested(string);
+    callback add-requested(string);
+    callback play-requested(string);
+
+    in-out property <bool> hovered: false;
+    in-out property <bool> hover-active: false;
+    in-out property <float> hover-progress: 0;
+    width: card-width;
+    height: card-width * 1.5;
+    background: Theme.bgElevated;
+    border-radius: 10px;
+    clip: true;
+
+    animate hover-progress {
+        duration: root.hovered ? 240ms : 160ms;
+        easing: ease-out;
+    }
+
+    card-hover := TouchArea {
+        width: 100%;
+        height: 100%;
+        changed has-hover => {
+            root.hovered = self.has-hover;
+            if (!self.has-hover) {
+                root.hover-active = false;
+                root.hover-progress = 0;
+            }
+        }
+    }
+
+    Timer {
+        interval: 140ms;
+        running: root.hovered && !root.hover-active;
+        triggered => {
+            root.hover-active = true;
+            root.hover-progress = 1;
+        }
+    }
+
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: 10px;
+        clip: true;
+        Image {
+            source: root.item.poster;
+            width: 100%;
+            height: 100%;
+            image-fit: cover;
+        }
+    }
+
+    if (!root.item.has-poster): Text {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: parent.height - 56px;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+        text: root.item.initials;
+        color: #b0b0b073;
+        font-size: 30px;
+    }
+
+    Rectangle {
+        y: parent.height * 0.57;
+        width: 100%;
+        height: parent.height * 0.43;
+        border-radius: 10px;
+        background: @linear-gradient(180deg, #00000000 0%, #080808eb 100%);
+    }
+
+    VerticalLayout {
+        x: 9px;
+        y: parent.height - 44px;
+        width: parent.width - 18px;
+        height: 34px;
+        spacing: 2px;
+        Text {
+            text: root.item.title;
+            min-width: 0px;
+            color: #fffffffa;
+            font-size: 12.5px;
+            font-weight: 600;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.item.subtitle;
+            min-width: 0px;
+            color: #d0d0d0d8;
+            font-size: 10.5px;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+    }
+
+    if (root.hover-active): Rectangle {
+        width: 100%;
+        height: 100%;
+        background: rgba(0, 0, 0, 0.22 * root.hover-progress);
+    }
+
+    if (root.hover-active): Rectangle {
+        x: 11px;
+        y: 11px - 4px * root.hover-progress;
+        width: 60px;
+        height: 21px;
+        border-radius: 6px;
+        background: #0a0a0abd;
+        opacity: root.hover-progress;
+        Text {
+            width: 100%;
+            height: 100%;
+            text: root.item.kind-label;
+            color: #f5f5f5ff;
+            font-size: 10px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    if (root.hover-active): HorizontalLayout {
+        x: parent.width - 70px;
+        y: 10px - 4px * root.hover-progress;
+        width: 60px;
+        height: 28px;
+        spacing: 0px;
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            border-radius: 14px;
+            background: #0b0b0bc4;
+            opacity: root.hover-progress;
+            HorizontalLayout {
+                width: 100%;
+                height: 100%;
+                spacing: 0px;
+                TouchArea {
+                    width: 30px;
+                    height: 28px;
+                    clicked => { root.info-requested(root.item.id); }
+                    Image {
+                        source: @image-url("../../assets/icons/info.svg");
+                        width: 15px;
+                        height: 15px;
+                        colorize: #f5f5f5ee;
+                        x: 7.5px;
+                        y: 6.5px;
+                    }
+                }
+                TouchArea {
+                    width: 30px;
+                    height: 28px;
+                    clicked => { root.add-requested(root.item.id); }
+                    Image {
+                        source: @image-url("../../assets/icons/plus.svg");
+                        width: 16px;
+                        height: 16px;
+                        colorize: #f5f5f5ee;
+                        x: 7px;
+                        y: 6px;
+                    }
+                }
+            }
+        }
+    }
+
+    if (root.hover-active): Rectangle {
+        x: (parent.width - (34px + 6px * root.hover-progress)) / 2;
+        y: (parent.height - (34px + 6px * root.hover-progress)) / 2;
+        width: 34px + 6px * root.hover-progress;
+        height: 34px + 6px * root.hover-progress;
+        border-radius: self.width / 2;
+        background: #0a0a0ac4;
+        opacity: root.hover-progress;
+        Image {
+            source: @image-url("../../assets/icons/play.svg");
+            width: 18px;
+            height: 18px;
+            colorize: #ffffffff;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            mouse-cursor: pointer;
+            clicked => { root.play-requested(root.item.id); }
+        }
+    }
+}

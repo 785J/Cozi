@@ -1,0 +1,17 @@
+[package]
+name = "cozi-images"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bytes.workspace = true
+image.workspace = true
+moka.workspace = true
+cozi-core.workspace = true
+cozi-network.workspace = true
+cozi-storage.workspace = true
+cozi-tmdb.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tracing.workspace = true

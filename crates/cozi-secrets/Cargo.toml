@@ -1,0 +1,9 @@
+[package]
+name = "cozi-secrets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+directories.workspace = true
+cozi-core.workspace = true

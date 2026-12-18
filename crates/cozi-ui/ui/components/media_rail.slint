@@ -1,0 +1,131 @@
+import { MediaSummary, ShelfModel } from "../models.slint";
+import { MediaCard } from "media_card.slint";
+import { Theme } from "../../../cozi-theme/ui/theme.slint";
+
+export component MediaRail inherits Rectangle {
+    in property <ShelfModel> shelf;
+    callback info-requested(string);
+    callback add-requested(string);
+    callback play-requested(string);
+    callback view-all-requested(string);
+
+    width: 100%;
+    out property <length> card-width: min(248px, max(192px, root.width * 0.149));
+    height: 44px + root.card-width * 1.5;
+    background: transparent;
+    clip: true;
+
+    Text {
+        x: 0;
+        y: 0;
+        width: parent.width - 190px;
+        height: 24px;
+        min-width: 0px;
+        text: root.shelf.title;
+        color: Theme.textPrimary;
+        font-size: 18px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+
+    HorizontalLayout {
+        x: parent.width - 174px;
+        y: 0;
+        width: 174px;
+        height: 34px;
+        spacing: 10px;
+        Text {
+            text: "View all";
+            color: Theme.textSecondary;
+            font-size: 14px;
+            font-weight: 500;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            TouchArea {
+                width: 100%;
+                height: 100%;
+                clicked => { root.view-all-requested(root.shelf.key); }
+            }
+        }
+        Rectangle {
+            width: 34px;
+            height: 34px;
+            border-radius: 17px;
+            background: left-touch.has-hover ? #ffffff1a : Theme.bgElevated.with-alpha(0.88);
+            border-width: 1px;
+            border-color: left-touch.has-hover ? #ffffff38 : Theme.borderSubtle;
+            Image {
+                source: @image-url("../../assets/icons/chevron-left.svg");
+                width: 17px;
+                height: 17px;
+                colorize: Theme.textPrimary;
+                x: 8.5px;
+                y: 8.5px;
+            }
+            left-touch := TouchArea {
+                width: 100%;
+                height: 100%;
+                mouse-cursor: pointer;
+                clicked => {
+                    flick.content-x = min(0px, flick.content-x + 520px);
+                }
+            }
+        }
+        Rectangle {
+            width: 34px;
+            height: 34px;
+            border-radius: 17px;
+            background: right-touch.has-hover ? #ffffff1a : Theme.bgElevated.with-alpha(0.88);
+            border-width: 1px;
+            border-color: right-touch.has-hover ? #ffffff38 : Theme.borderSubtle;
+            Image {
+                source: @image-url("../../assets/icons/chevron-right.svg");
+                width: 17px;
+                height: 17px;
+                colorize: Theme.textPrimary;
+                x: 8.5px;
+                y: 8.5px;
+            }
+            right-touch := TouchArea {
+                width: 100%;
+                height: 100%;
+                mouse-cursor: pointer;
+                clicked => {
+                    flick.content-x = max(
+                        -(flick.content-width - flick.width),
+                        flick.content-x - 520px
+                    );
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        y: 44px;
+        width: 100%;
+        height: root.card-width * 1.5;
+        background: transparent;
+        clip: true;
+
+        flick := Flickable {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            interactive: true;
+
+            HorizontalLayout {
+                height: parent.height;
+                spacing: 10px;
+                for item in root.shelf.items: MediaCard {
+                    item: item;
+                    card-width: root.card-width;
+                    info-requested(id) => { root.info-requested(id); }
+                    add-requested(id) => { root.add-requested(id); }
+                    play-requested(id) => { root.play-requested(id); }
+                }
+            }
+        }
+    }
+}

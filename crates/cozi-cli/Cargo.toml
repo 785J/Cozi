@@ -1,0 +1,18 @@
+[package]
+name = "cozi-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "cozi-cli"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+cozi-core.workspace = true
+cozi-engine.workspace = true
+cozi-secrets.workspace = true
+cozi-storage.workspace = true
+tracing-subscriber.workspace = true

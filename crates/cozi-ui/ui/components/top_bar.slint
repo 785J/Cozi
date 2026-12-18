@@ -1,0 +1,168 @@
+import { Theme } from "../../../cozi-theme/ui/theme.slint";
+
+export component TopBar inherits Rectangle {
+    in property <bool> maximized: false;
+    in property <bool> native-maximize-hovered: false;
+    callback search-requested();
+    callback minimize-requested();
+    callback maximize-requested();
+    callback close-requested();
+
+    width: 100%;
+    height: 60px;
+    background: transparent;
+
+    search := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 8px;
+        width: min(380px, max(220px, min(parent.width * 0.28, parent.width - 170px)));
+        height: 44px;
+        border-radius: 22px;
+        background: search-touch.has-hover
+            ? (Theme.dark ? #1f1f1fe6 : Theme.bgSurface)
+            : (Theme.dark ? #141414c8 : Theme.bgSurface.with-alpha(0.92));
+        border-width: 1px;
+        border-color: search-touch.has-hover
+            ? Theme.luminous.with-alpha(0.45)
+            : #ffffff22;
+        drop-shadow-color: Theme.luminous.with-alpha(0.14);
+        drop-shadow-blur: search-touch.has-hover ? 18px : 0px;
+        animate background { duration: 120ms; }
+        animate border-color { duration: 120ms; }
+        animate drop-shadow-blur { duration: 120ms; }
+
+        Image {
+            x: 12px;
+            y: (parent.height - self.height) / 2;
+            source: @image-url("../../assets/icons/search.svg");
+            width: 16px;
+            height: 16px;
+            colorize: search-touch.has-hover ? Theme.textPrimary : Theme.textSecondary;
+        }
+        Text {
+            x: 36px;
+            y: 0;
+            width: max(0px, parent.width - 104px);
+            height: 100%;
+            text: "Search movies and series";
+            color: search-touch.has-hover ? Theme.textPrimary : Theme.textSecondary;
+            font-size: 15px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle {
+            x: parent.width - 68px;
+            y: (parent.height - self.height) / 2;
+            height: 22px;
+            width: 56px;
+            border-radius: 11px;
+            background: #ffffff18;
+            Text {
+                width: 100%;
+                height: 100%;
+                text: "Ctrl K";
+                color: Theme.textSecondary;
+                font-size: 10.5px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        search-touch := TouchArea {
+            width: 100%;
+            height: 100%;
+            mouse-cursor: pointer;
+            clicked => { root.search-requested(); }
+        }
+    }
+
+    WindowMoveArea {
+        x: 0;
+        y: 0;
+        width: search.x;
+        height: parent.height;
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            double-clicked => { root.maximize-requested(); }
+        }
+    }
+
+    WindowMoveArea {
+        x: search.x + search.width;
+        y: 0;
+        width: max(0px, parent.width - 138px - search.x - search.width);
+        height: parent.height;
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            double-clicked => { root.maximize-requested(); }
+        }
+    }
+
+    HorizontalLayout {
+        x: parent.width - 138px;
+        y: 0;
+        width: 138px;
+        height: 40px;
+        spacing: 0px;
+        Rectangle {
+            width: 46px;
+            height: 40px;
+            background: min-touch.has-hover ? Theme.bgElevated : transparent;
+            Image {
+                source: @image-url("../../assets/icons/window-minimize.svg");
+                width: 14px;
+                height: 14px;
+                colorize: Theme.textPrimary;
+                x: 16px;
+                y: 13px;
+            }
+            min-touch := TouchArea {
+                width: 100%;
+                height: 100%;
+                clicked => { root.minimize-requested(); }
+            }
+        }
+        Rectangle {
+            width: 46px;
+            height: 40px;
+            background: (max-touch.has-hover || root.native-maximize-hovered)
+                ? Theme.bgElevated
+                : transparent;
+            Image {
+                source: root.maximized
+                    ? @image-url("../../assets/icons/window-restore.svg")
+                    : @image-url("../../assets/icons/window-maximize.svg");
+                width: 14px;
+                height: 14px;
+                colorize: Theme.textPrimary;
+                x: 16px;
+                y: 13px;
+            }
+            max-touch := TouchArea {
+                width: 100%;
+                height: 100%;
+                clicked => { root.maximize-requested(); }
+                double-clicked => { root.maximize-requested(); }
+            }
+        }
+        Rectangle {
+            width: 46px;
+            height: 40px;
+            background: close-touch.has-hover ? #e81123ff : transparent;
+            Image {
+                source: @image-url("../../assets/icons/window-close.svg");
+                width: 14px;
+                height: 14px;
+                colorize: close-touch.has-hover ? #ffffffff : Theme.textPrimary;
+                x: 16px;
+                y: 13px;
+            }
+            close-touch := TouchArea {
+                width: 100%;
+                height: 100%;
+                clicked => { root.close-requested(); }
+            }
+        }
+    }
+}

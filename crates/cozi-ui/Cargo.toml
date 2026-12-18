@@ -1,0 +1,10 @@
+[package]
+name = "cozi-ui"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-only"
+
+[dependencies]
+image.workspace = true
+cozi-core.workspace = true
+slint.workspace = true

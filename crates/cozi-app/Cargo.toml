@@ -1,0 +1,32 @@
+[package]
+name = "cozi-app"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "cozi"
+path = "src/main.rs"
+
+[dependencies]
+cozi-core.workspace = true
+cozi-engine.workspace = true
+
+cozi-ui.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+slint.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+slint-build.workspace = true

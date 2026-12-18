@@ -1,0 +1,440 @@
+import { Theme } from "../../cozi-theme/ui/theme.slint";
+import { MediaSummary, ShelfModel } from "../../cozi-ui/ui/models.slint";
+import { Sidebar } from "../../cozi-ui/ui/components/sidebar.slint";
+import { TopBar } from "../../cozi-ui/ui/components/top_bar.slint";
+import { HeroBanner } from "../../cozi-ui/ui/components/hero_banner.slint";
+import { MediaRail } from "../../cozi-ui/ui/components/media_rail.slint";
+
+export struct GenreOption {
+    id: string,
+    label: string,
+    width: length,
+}
+
+component GenreChip inherits Rectangle {
+    in property <GenreOption> genre;
+    in property <bool> selected: false;
+    in-out property <bool> hovered: false;
+    callback clicked(string);
+
+    width: root.genre.width;
+    height: 32px;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: Theme.borderSubtle;
+    background: root.selected || root.hovered ? Theme.bgElevated : transparent;
+
+    Text {
+        width: 100%;
+        height: 100%;
+        text: root.genre.label;
+        color: root.selected ? Theme.textPrimary : Theme.textSecondary;
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        changed has-hover => { root.hovered = self.has-hover; }
+        clicked => { root.clicked(root.genre.id); }
+    }
+}
+
+export component MainWindow inherits Window {
+    no-frame: false;
+    title: "Cozi";
+    background: Theme.bgCanvas;
+
+    in-out property <string> active-page: "Movies";
+    in-out property <[ShelfModel]> shelves: [];
+    in-out property <MediaSummary> featured-item;
+    in-out property <image> hero-backdrop;
+    in-out property <image> hero-logo;
+    in-out property <image> previous-hero-backdrop;
+    in-out property <bool> has-featured: false;
+    in-out property <bool> has-hero-backdrop: false;
+    in-out property <bool> has-hero-logo: false;
+    in-out property <bool> has-previous-hero-backdrop: false;
+    in-out property <[bool]> slide-indicators: [];
+    in-out property <int> active-slide: 0;
+    in-out property <int> total-slides: 1;
+    in-out property <int> hero-transition-id: 0;
+    out property <length> hero-height: min(680px, max(360px, min(root.width * 0.5625, root.height * 0.75)));
+    in-out property <string> page-title: "";
+    in-out property <string> page-description: "";
+    in-out property <string> empty-title: "Nothing here yet";
+    in-out property <string> empty-description: "This section will fill in as matching titles become available.";
+    in-out property <length> heading-top: 72px;
+    in-out property <string> status-text: "";
+    in-out property <bool> has-status: false;
+    in-out property <[GenreOption]> genres: [];
+    in-out property <string> selected-genre: "";
+    in-out property <bool> quick-search-open: false;
+    in-out property <bool> dark-mode: true;
+    in-out property <bool> follows-system: true;
+    in-out property <bool> window-maximized: false;
+    in-out property <bool> native-maximize-hovered: false;
+    callback page-selected(string);
+    callback genre-selected(string);
+    callback refresh-requested();
+    callback image-info-requested(string);
+    callback add-requested(string);
+    callback play-requested(string);
+    callback details-requested(string);
+    callback theme-mode-changed(bool);
+    callback follow-system-requested();
+    callback minimize-requested();
+    callback maximize-requested();
+    callback close-requested();
+
+    changed dark-mode => { Theme.dark = root.dark-mode; }
+
+    focus-scope := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        init => { self.focus(); }
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            background: Theme.bgCanvas;
+        }
+
+        capture-key-pressed(event) => {
+            if (event.modifiers.control && (event.text == "k" || event.text == "K")) {
+                root.quick-search-open = !root.quick-search-open;
+                EventResult.accept
+            } else if (root.quick-search-open && event.text == Key.Escape) {
+                root.quick-search-open = false;
+                EventResult.accept
+            } else {
+                EventResult.reject
+            }
+        }
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            background: transparent;
+            clip: true;
+
+            Flickable {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+                content-height: page-content.height;
+
+                page-content := VerticalLayout {
+                    width: parent.width;
+                    min-width: 0px;
+                    height: max(parent.height, 900px + root.shelves.length * 382px);
+                    spacing: 0px;
+
+                    if (root.has-featured): HeroBanner {
+                        item: root.featured-item;
+                        hero-height: root.hero-height;
+                        active-index: root.active-slide;
+                        total-slides: root.total-slides;
+                        transition-id: root.hero-transition-id;
+                        slide-indicators: root.slide-indicators;
+                        previous-backdrop: root.previous-hero-backdrop;
+                        has-previous-backdrop: root.has-previous-hero-backdrop;
+                        play-requested(id) => { root.play-requested(id); }
+                        details-requested(id) => { root.details-requested(id); }
+                    }
+
+                    if (root.has-featured): VerticalLayout {
+                        width: parent.width;
+                        height: 66px;
+                        padding-left: 76px;
+                        padding-right: 24px;
+                        padding-top: 16px;
+                        padding-bottom: 8px;
+                        spacing: 6px;
+                        Text {
+                            text: "Continue watching";
+                            color: Theme.textPrimary;
+                            font-size: 18px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: "Your in-progress titles will appear here.";
+                            color: Theme.textSecondary;
+                            font-size: 12px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    if (root.page-title != ""): VerticalLayout {
+                        width: parent.width;
+                        height: root.heading-top + 56px;
+                        padding-left: 76px;
+                        padding-right: 24px;
+                        padding-top: root.heading-top;
+                        spacing: 5px;
+                        Text {
+                            text: root.page-title;
+                            min-width: 0px;
+                            color: Theme.textPrimary;
+                            font-size: 24px;
+                            font-weight: 600;
+                        }
+                        Text {
+                            text: root.page-description;
+                            min-width: 0px;
+                            color: Theme.textSecondary;
+                            font-size: 13px;
+                            overflow: elide;
+                        }
+                    }
+
+                    if (root.has-status): Rectangle {
+                        width: parent.width;
+                        height: 76px;
+                        background: transparent;
+                        TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            clicked => { root.quick-search-open = false; }
+                        }
+
+                        Rectangle {
+                            x: 76px;
+                            y: 16px;
+                            width: parent.width - 100px;
+                            height: 60px;
+                            border-radius: 9px;
+                            border-width: 1px;
+                            border-color: Theme.borderSubtle;
+                            background: Theme.bgElevated;
+                            Text {
+                                x: 14px;
+                                y: 0;
+                                width: parent.width - 28px;
+                                height: 100%;
+                                text: root.status-text;
+                                color: Theme.textPrimary;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    if (root.genres.length > 0): HorizontalLayout {
+                        width: parent.width;
+                        height: 46px;
+                        padding-left: 76px;
+                        padding-right: 24px;
+                        padding-top: 12px;
+                        spacing: 8px;
+                        for genre in root.genres: GenreChip {
+                            genre: genre;
+                            selected: genre.id == root.selected-genre;
+                            clicked(id) => { root.genre-selected(id); }
+                        }
+                    }
+
+                    if (root.shelves.length > 0): VerticalLayout {
+                        width: parent.width;
+                        padding-left: 76px;
+                        padding-right: 24px;
+                        padding-bottom: 24px;
+                        spacing: 24px;
+                        for shelf in root.shelves: MediaRail {
+                            shelf: shelf;
+                            info-requested(id) => { root.image-info-requested(id); }
+                            add-requested(id) => { root.add-requested(id); }
+                            play-requested(id) => { root.play-requested(id); }
+                        }
+                    }
+
+                    if (!root.has-featured && root.shelves.length == 0 && !root.has-status && root.active-page != "Settings"): VerticalLayout {
+                        width: parent.width;
+                        height: 200px;
+                        padding-top: 48px;
+                        padding-bottom: 48px;
+                        spacing: 8px;
+                        Text {
+                            width: parent.width;
+                            text: root.empty-title;
+                            color: Theme.textPrimary;
+                            font-size: 22px;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            width: parent.width;
+                            text: root.empty-description;
+                            color: Theme.textSecondary;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    if (root.active-page == "Settings"): VerticalLayout {
+                        width: parent.width;
+                        padding-left: 76px;
+                        padding-top: 72px;
+                        spacing: 16px;
+                        Text {
+                            text: "Settings";
+                            color: Theme.textPrimary;
+                            font-size: 24px;
+                        }
+                        Rectangle {
+                            width: 240px;
+                            height: 42px;
+                            border-radius: 8px;
+                            background: Theme.bgElevated;
+                            Text {
+                                x: 12px;
+                                width: parent.width - 24px;
+                                height: 100%;
+                                text: root.dark-mode ? "Switch to light mode" : "Switch to dark mode";
+                                color: Theme.textPrimary;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+                            TouchArea {
+                                width: 100%;
+                                height: 100%;
+                                clicked => {
+                                    root.dark-mode = !root.dark-mode;
+                                    root.follows-system = false;
+                                    root.theme-mode-changed(root.dark-mode);
+                                }
+                            }
+                        }
+                        Rectangle {
+                            width: 240px;
+                            height: 42px;
+                            border-radius: 8px;
+                            background: Theme.bgElevated;
+                            Text {
+                                x: 12px;
+                                width: parent.width - 24px;
+                                height: 100%;
+                                text: root.follows-system ? "Following system appearance" : "Follow system appearance";
+                                color: Theme.textPrimary;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                            }
+                            TouchArea {
+                                width: 100%;
+                                height: 100%;
+                                clicked => {
+                                    root.follows-system = true;
+                                    root.follow-system-requested();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: 112px;
+            height: 100%;
+            background: @linear-gradient(90deg, Theme.bgCanvas.with-alpha(Theme.dark ? 0.96 : 0.12) 0%, Theme.bgCanvas.with-alpha(0) 100%);
+            Sidebar {
+                x: 0;
+                y: 0;
+                height: parent.height;
+                active-tab: root.active-page;
+                navigation-requested(page) => { root.page-selected(page); }
+            }
+        }
+
+        TopBar {
+            x: 0;
+            y: 0;
+            maximized: root.window-maximized;
+            native-maximize-hovered: root.native-maximize-hovered;
+            search-requested => { root.quick-search-open = !root.quick-search-open; }
+            minimize-requested => { root.minimize-requested(); }
+            maximize-requested => { root.maximize-requested(); }
+            close-requested => { root.close-requested(); }
+        }
+
+        if (root.quick-search-open): Rectangle {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            background: #00000099;
+
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: 92px;
+                width: min(520px, parent.width - 40px);
+                height: 152px;
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: Theme.borderSubtle;
+                background: Theme.bgSurface;
+
+                VerticalLayout {
+                    x: 20px;
+                    y: 18px;
+                    width: parent.width - 40px;
+                    height: parent.height - 36px;
+                    spacing: 12px;
+                    Text {
+                        text: "Search Cozi";
+                        color: Theme.textPrimary;
+                        font-size: 18px;
+                    }
+                    FocusScope {
+                        width: 100%;
+                        height: 42px;
+                        init => { search-input.focus(); }
+                        Rectangle {
+                            width: 100%;
+                            height: 100%;
+                            border-radius: 8px;
+                            background: Theme.bgCanvas;
+                        }
+                        Text {
+                            x: 13px;
+                            width: parent.width - 26px;
+                            height: 100%;
+                            text: search-input.text == "" ? "Search movies and series…" : "";
+                            color: Theme.textSecondary;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                        }
+                        search-input := TextInput {
+                            x: 13px;
+                            width: parent.width - 26px;
+                            height: 100%;
+                            color: Theme.textPrimary;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Text {
+                        text: "Press Ctrl K or click the search field to close";
+                        color: Theme.textSecondary;
+                        font-size: 11px;
+                    }
+                }
+            }
+
+        }
+    }
+}

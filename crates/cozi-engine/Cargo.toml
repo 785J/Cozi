@@ -1,0 +1,18 @@
+[package]
+name = "cozi-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+flume.workspace = true
+cozi-core.workspace = true
+cozi-enrichers.workspace = true
+cozi-images.workspace = true
+cozi-network.workspace = true
+cozi-secrets.workspace = true
+cozi-storage.workspace = true
+cozi-tmdb.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true

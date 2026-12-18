@@ -1,0 +1,15 @@
+export global Theme {
+    in-out property<bool> dark: true;
+
+    out property<color> luminous: dark ? #c8dfff : #7396c5;
+    out property<color> bgCanvas: dark ? #101010 : #dddbd6;
+    out property<color> bgSurface: dark ? #191919 : #e7e5e0;
+    out property<color> bgElevated: dark ? #262626 : #d1cfc9;
+    out property<color> borderSubtle: dark ? #383838 : #bdbbb5;
+    out property<color> textPrimary: dark ? #f5f5f5 : #191919;
+    out property<color> textSecondary: dark ? #b0b0b0 : #51504c;
+    out property<color> accentPrimary: dark ? #f0f0f0 : #171717;
+    out property<color> accentHover: dark ? #ffffff : #000000;
+    out property<color> accentDeep: dark ? #292929 : #e5e5e5;
+    out property<color> accentWarm: dark ? #c4c4c4 : #555555;
+}

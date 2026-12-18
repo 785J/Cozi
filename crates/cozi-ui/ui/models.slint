@@ -1,0 +1,30 @@
+export struct MediaSummary {
+    id: string,
+    title: string,
+    subtitle: string,
+    kind-label: string,
+    initials: string,
+    has-poster: bool,
+    poster: image,
+    backdrop: image,
+    logo: image,
+    has-logo: bool,
+    metadata: string,
+    overview: string,
+}
+
+export struct ShelfModel {
+    key: string,
+    title: string,
+    items: [MediaSummary],
+}
+
+export struct ContinueSummary {
+    title: string,
+    subtitle: string,
+    progress-label: string,
+    overview: string,
+    image: image,
+    progress: float,
+    has-progress: bool,
+}
