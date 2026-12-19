@@ -1,0 +1,535 @@
+import { Theme } from "../../../cozi-theme/ui/theme.slint";
+import { MediaSummary } from "../../../cozi-ui/ui/models.slint";
+import { MediaCard } from "../../../cozi-ui/ui/components/media_card.slint";
+import { SkeletonBlock } from "../../../cozi-ui/ui/components/skeleton_block.slint";
+import { SkeletonMediaCard } from "../../../cozi-ui/ui/components/skeleton_media_card.slint";
+
+component SearchFilter inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked(string);
+
+    width: 92px;
+    height: 34px;
+    border-radius: 17px;
+    background: root.selected ? #f3f4f4ff : transparent;
+
+    Text {
+        width: 100%;
+        height: 100%;
+        text: root.label;
+        color: root.selected ? #101414ff : Theme.textSecondary;
+        font-size: 13px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(root.label); }
+    }
+}
+
+component PopularSearchCard inherits Rectangle {
+    in property <MediaSummary> item;
+    in property <length> card-width;
+    in property <float> skeleton-phase: 0.4;
+    in property <int> rank: 0;
+    callback selected(string);
+    in-out property <bool> hovered: false;
+
+    width: root.card-width;
+    height: 128px;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: root.hovered ? Theme.luminous.with-alpha(0.4) : Theme.borderSubtle;
+    background: root.hovered ? Theme.bgElevated : Theme.bgSurface;
+    animate background { duration: 120ms; }
+    animate border-color { duration: 120ms; }
+
+    Text {
+        x: 14px;
+        y: 0;
+        width: 28px;
+        height: 100%;
+        text: "\{root.rank + 1}";
+        color: Theme.textSecondary;
+        font-size: 13px;
+        font-weight: 650;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: 50px;
+        y: 15px;
+        width: 56px;
+        height: 98px;
+        border-radius: 7px;
+        clip: true;
+        background: Theme.bgElevated;
+        Image {
+            source: root.item.poster;
+            width: 100%;
+            height: 100%;
+            image-fit: cover;
+        }
+        if (root.item.poster-loading): SkeletonBlock {
+            width: 100%;
+            height: 100%;
+            corner-radius: 7px;
+            phase: root.skeleton-phase;
+        }
+    }
+    Text {
+        x: 120px;
+        y: 15px;
+        width: max(0px, parent.width - 248px);
+        height: 28px;
+        text: root.item.title;
+        color: Theme.textPrimary;
+        font-size: 14px;
+        font-weight: 650;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: 120px;
+        y: 44px;
+        width: max(0px, parent.width - 248px);
+        height: 20px;
+        text: root.item.subtitle;
+        color: Theme.textSecondary;
+        font-size: 12px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Text {
+        x: 120px;
+        y: 70px;
+        width: max(0px, parent.width - 270px);
+        height: 44px;
+        text: root.item.overview;
+        color: Theme.textSecondary;
+        font-size: 11px;
+        max-lines: 2;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+    if (root.item.has-tmdb-rating): Rectangle {
+        x: parent.width - 132px;
+        y: 83px;
+        width: 82px;
+        height: 26px;
+        border-radius: 13px;
+        background: Theme.luminous.with-alpha(0.13);
+        Text {
+            width: 100%;
+            height: 100%;
+            text: "TMDB  " + root.item.tmdb-rating;
+            color: Theme.luminous;
+            font-size: 10px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    Image {
+        x: parent.width - 30px;
+        y: (parent.height - self.height) / 2;
+        source: @image-url("../../../cozi-ui/assets/icons/chevron-right.svg");
+        width: 16px;
+        height: 16px;
+        colorize: Theme.textSecondary;
+    }
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        changed has-hover => { root.hovered = self.has-hover; }
+        clicked => { root.selected(root.item.id); }
+    }
+}
+
+component PopularSearchSkeleton inherits Rectangle {
+    in property <length> card-width;
+    in property <float> skeleton-phase: 0.4;
+
+    width: root.card-width;
+    height: 128px;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Theme.borderSubtle;
+    background: Theme.bgSurface;
+
+    SkeletonBlock {
+        x: 17px;
+        y: 54px;
+        width: 20px;
+        height: 20px;
+        corner-radius: 6px;
+        phase: root.skeleton-phase;
+    }
+    SkeletonBlock {
+        x: 50px;
+        y: 15px;
+        width: 56px;
+        height: 98px;
+        corner-radius: 7px;
+        phase: root.skeleton-phase;
+    }
+    SkeletonBlock {
+        x: 120px;
+        y: 22px;
+        width: max(24px, parent.width - 178px);
+        height: 14px;
+        corner-radius: 7px;
+        phase: root.skeleton-phase;
+    }
+    SkeletonBlock {
+        x: 120px;
+        y: 48px;
+        width: max(24px, parent.width - 204px);
+        height: 10px;
+        corner-radius: 5px;
+        phase: root.skeleton-phase;
+    }
+    SkeletonBlock {
+        x: 120px;
+        y: 76px;
+        width: max(24px, parent.width - 178px);
+        height: 8px;
+        corner-radius: 4px;
+        phase: root.skeleton-phase;
+    }
+    SkeletonBlock {
+        x: 120px;
+        y: 91px;
+        width: max(24px, parent.width - 214px);
+        height: 8px;
+        corner-radius: 4px;
+        phase: root.skeleton-phase;
+    }
+}
+
+export component SearchPage inherits Rectangle {
+    in-out property <string> query: "";
+    in property <[MediaSummary]> results: [];
+    in property <[MediaSummary]> popular-titles: [];
+    in property <[MediaSummary]> recently-viewed: [];
+    in property <bool> loading: false;
+    in property <bool> popular-loading: false;
+    in property <float> skeleton-phase: 0.4;
+    in-out property <string> active-filter: "All";
+    out property <int> popular-columns: root.width >= 1350px ? 3 : root.width >= 800px ? 2 : 1;
+    out property <int> results-columns: root.width >= 1200px ? 5 : root.width >= 900px ? 4 : root.width >= 560px ? 3 : 2;
+    callback search-requested(string);
+    callback filter-selected(string);
+    callback close-requested();
+    callback clear-recent-requested();
+    callback details-requested(string);
+    callback add-requested(string);
+    callback play-requested(string);
+
+    init => { search-input.focus(); }
+
+    width: 100%;
+    height: 100%;
+    background: Theme.bgCanvas;
+    clip: true;
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 24px;
+        width: min(720px, parent.width - 48px);
+        height: 52px;
+        border-radius: 26px;
+        border-width: 1px;
+        border-color: search-input.has-focus ? Theme.luminous.with-alpha(0.32) : #ffffff0d;
+        background: Theme.bgSurface;
+        animate border-color { duration: 150ms; }
+
+        Image {
+            x: 20px;
+            y: (parent.height - self.height) / 2;
+            source: @image-url("../../../cozi-ui/assets/icons/search.svg");
+            width: 18px;
+            height: 18px;
+            colorize: Theme.textSecondary;
+        }
+        Text {
+            x: 54px;
+            width: parent.width - 126px;
+            height: 100%;
+            text: search-input.text == "" ? "Films, shows, actors…" : "";
+            color: Theme.textSecondary;
+            font-size: 14px;
+            vertical-alignment: center;
+        }
+        search-input := TextInput {
+            x: 54px;
+            width: parent.width - 126px;
+            height: 100%;
+            text: root.query;
+            color: Theme.textPrimary;
+            font-size: 15px;
+            font-weight: 600;
+            vertical-alignment: center;
+            changed text => {
+                root.query = self.text;
+                root.search-requested(self.text);
+            }
+            accepted => { root.search-requested(root.query); }
+        }
+        Text {
+            x: parent.width - 48px;
+            width: 32px;
+            height: 100%;
+            text: "×";
+            color: close-touch.has-hover ? Theme.textPrimary : Theme.textSecondary;
+            font-size: 24px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            close-touch := TouchArea {
+                width: 100%;
+                height: 100%;
+                mouse-cursor: pointer;
+                clicked => {
+                    if (root.query != "") {
+                        search-input.text = "";
+                    } else {
+                        root.close-requested();
+                    }
+                }
+            }
+        }
+    }
+
+    Text {
+        x: 0;
+        y: 84px;
+        width: parent.width;
+        height: 18px;
+        text: "Try  Interstellar";
+        color: Theme.textSecondary;
+        font-size: 11px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        TouchArea {
+            width: 100px;
+            height: 100%;
+            x: (parent.width - self.width) / 2;
+            mouse-cursor: pointer;
+            clicked => {
+                root.query = "Interstellar";
+                search-input.text = root.query;
+                root.search-requested(root.query);
+            }
+        }
+    }
+
+    Rectangle {
+        x: (parent.width - 284px) / 2;
+        y: 110px;
+        width: 284px;
+        height: 34px;
+        border-radius: 17px;
+        background: Theme.bgSurface;
+        HorizontalLayout {
+            x: 3px;
+            y: 2px;
+            width: parent.width - 6px;
+            height: parent.height - 4px;
+            spacing: 0px;
+            SearchFilter {
+                label: "All";
+                selected: root.active-filter == "All";
+                clicked(label) => { root.filter-selected(label); }
+            }
+            SearchFilter {
+                label: "Films";
+                selected: root.active-filter == "Films";
+                clicked(label) => { root.filter-selected(label); }
+            }
+            SearchFilter {
+                label: "Series";
+                selected: root.active-filter == "Series";
+                clicked(label) => { root.filter-selected(label); }
+            }
+        }
+    }
+
+    Rectangle {
+        x: 0;
+        y: 158px;
+        width: 100%;
+        height: parent.height - 158px;
+        background: transparent;
+        clip: true;
+
+        Flickable {
+            width: 100%;
+            height: 100%;
+            interactive: true;
+
+            VerticalLayout {
+            x: 32px;
+            width: parent.width - 64px;
+            spacing: 0px;
+
+            if (root.query == ""): VerticalLayout {
+                width: 100%;
+                spacing: 0px;
+                HorizontalLayout {
+                    width: 100%;
+                    height: 36px;
+                    Text {
+                        text: "Recently Viewed";
+                        color: Theme.textPrimary;
+                        font-size: 18px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; background: transparent; }
+                    if (root.recently-viewed.length > 0): Text {
+                        text: "Clear";
+                        color: Theme.luminous;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        TouchArea {
+                            width: 100%;
+                            height: 100%;
+                            mouse-cursor: pointer;
+                            clicked => { root.clear-recent-requested(); }
+                        }
+                    }
+                }
+                if (root.recently-viewed.length == 0): Text {
+                    width: 100%;
+                    height: 36px;
+                    text: "Titles you open will appear here.";
+                    color: Theme.textSecondary;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                if (root.recently-viewed.length > 0): Flickable {
+                    width: 100%;
+                    height: 270px;
+                    interactive: true;
+                    HorizontalLayout {
+                        height: parent.height;
+                        spacing: 12px;
+                        for item in root.recently-viewed: MediaCard {
+                            item: item;
+                            card-width: 172px;
+                            skeleton-phase: root.skeleton-phase;
+                            info-requested(id) => { root.details-requested(id); }
+                            add-requested(id) => { root.add-requested(id); }
+                            play-requested(id) => { root.play-requested(id); }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    Text {
+                        width: 100%;
+                        height: 48px;
+                        text: "Trending titles";
+                        color: Theme.textPrimary;
+                        font-size: 18px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; background: transparent; }
+                    Text {
+                        text: "TMDB trending · no query counts";
+                        color: Theme.textSecondary;
+                        font-size: 10px;
+                        vertical-alignment: center;
+                    }
+                }
+                if (root.popular-titles.length == 0 && !root.popular-loading): Text {
+                    width: 100%;
+                    height: 44px;
+                    text: "Trending titles will appear when the catalog loads.";
+                    color: Theme.textSecondary;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                if (root.popular-loading): FlexboxLayout {
+                    width: 100%;
+                    height: ((6 + root.popular-columns - 1) / root.popular-columns) * 140px;
+                    flex-wrap: wrap;
+                    spacing: 12px;
+                    for _ in 6: PopularSearchSkeleton {
+                        card-width: (parent.width - (root.popular-columns - 1) * 12px) / root.popular-columns;
+                        skeleton-phase: root.skeleton-phase;
+                    }
+                }
+                if (!root.popular-loading): FlexboxLayout {
+                    width: 100%;
+                    flex-wrap: wrap;
+                    spacing: 12px;
+                    for item[index] in root.popular-titles: PopularSearchCard {
+                        card-width: (parent.width - (root.popular-columns - 1) * 12px) / root.popular-columns;
+                        item: item;
+                        rank: index;
+                        skeleton-phase: root.skeleton-phase;
+                        selected(id) => { root.details-requested(id); }
+                    }
+                }
+            }
+
+            if (root.query != ""): VerticalLayout {
+                width: 100%;
+                spacing: 14px;
+                Text {
+                    width: 100%;
+                    height: 24px;
+                    text: root.loading ? "Searching…" : "Matches from your catalog and TMDB";
+                    color: Theme.textSecondary;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                if (root.loading): FlexboxLayout {
+                    width: 100%;
+                    height: ((8 + root.results-columns - 1) / root.results-columns)
+                        * (min(190px, (parent.width - (root.results-columns - 1) * 16px) / root.results-columns) * 1.5 + 16px);
+                    flex-wrap: wrap;
+                    spacing: 16px;
+                    for _ in 8: SkeletonMediaCard {
+                        card-width: min(190px, (parent.width - (root.results-columns - 1) * 16px) / root.results-columns);
+                        phase: root.skeleton-phase;
+                    }
+                }
+                if (root.results.length > 0 && !root.loading): FlexboxLayout {
+                    width: 100%;
+                    height: ((root.results.length + root.results-columns - 1) / root.results-columns)
+                        * (min(190px, (parent.width - (root.results-columns - 1) * 16px) / root.results-columns) * 1.5 + 16px);
+                    flex-wrap: wrap;
+                    spacing: 16px;
+                    for item in root.results: MediaCard {
+                        item: item;
+                        card-width: min(190px, (parent.width - (root.results-columns - 1) * 16px) / root.results-columns);
+                        skeleton-phase: root.skeleton-phase;
+                        info-requested(id) => { root.details-requested(id); }
+                        add-requested(id) => { root.add-requested(id); }
+                        play-requested(id) => { root.play-requested(id); }
+                    }
+                }
+                if (root.results.length == 0 && !root.loading && root.query != ""): Text {
+                    width: 100%;
+                    height: 72px;
+                    text: "No matches found for ‘" + root.query + "’.";
+                    color: Theme.textSecondary;
+                    font-size: 14px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            }
+        }
+    }
+}

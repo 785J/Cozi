@@ -1,7 +1,7 @@
 import { Theme } from "../../../cozi-theme/ui/theme.slint";
 
 export component Sidebar inherits Rectangle {
-    in-out property <string> active-tab: "Movies";
+    in-out property <string> active-tab: "Home";
     callback navigation-requested(string);
 
     width: 60px;
@@ -24,8 +24,52 @@ export component Sidebar inherits Rectangle {
         x: 10px;
         y: (parent.height - self.height) / 2;
         width: 40px;
-        height: 280px;
+        height: 424px;
         spacing: 8px;
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            background: transparent;
+            Image {
+                source: @image-url("../../assets/icons/search.svg");
+                width: 22px;
+                height: 22px;
+                colorize: root.active-tab == "Search" || search-touch.has-hover ? Theme.textPrimary : Theme.textSecondary;
+                x: 9px;
+                y: 9px;
+            }
+            search-touch := TouchArea {
+                width: 100%;
+                height: 100%;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.active-tab = "Search";
+                    root.navigation-requested("Search");
+                }
+            }
+        }
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            background: transparent;
+            Image {
+                source: @image-url("../../assets/icons/home.svg");
+                width: 22px;
+                height: 22px;
+                colorize: root.active-tab == "Home" || home-touch.has-hover ? Theme.textPrimary : Theme.textSecondary;
+                x: 9px;
+                y: 9px;
+            }
+            home-touch := TouchArea {
+                width: 100%;
+                height: 100%;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.active-tab = "Home";
+                    root.navigation-requested("Home");
+                }
+            }
+        }
         Rectangle {
             width: 40px;
             height: 40px;
@@ -67,6 +111,28 @@ export component Sidebar inherits Rectangle {
                 clicked => {
                     root.active-tab = "TV";
                     root.navigation-requested("TV");
+                }
+            }
+        }
+        Rectangle {
+            width: 40px;
+            height: 40px;
+            background: transparent;
+            Image {
+                source: @image-url("../../assets/icons/anime.svg");
+                width: 22px;
+                height: 22px;
+                colorize: root.active-tab == "Anime" || anime-touch.has-hover ? Theme.textPrimary : Theme.textSecondary;
+                x: 9px;
+                y: 9px;
+            }
+            anime-touch := TouchArea {
+                width: 100%;
+                height: 100%;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.active-tab = "Anime";
+                    root.navigation-requested("Anime");
                 }
             }
         }

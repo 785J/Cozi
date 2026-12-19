@@ -65,19 +65,29 @@ $SdkShared = Join-Path $KitRoot "Include\$SdkVersion\shared"
 $SdkUcrtInclude = Join-Path $KitRoot "Include\$SdkVersion\ucrt"
 $SdkUmInclude = Join-Path $KitRoot "Include\$SdkVersion\um"
 
-$env:PATH = (@(
-    $MsvcBin,
-    (Join-Path $MsvcRoot 'bin\HostX64\x86'),
-    (Join-Path $MsvcRoot 'bin\HostX64'),
-    (Join-Path $MsvcRoot 'bin\HostX86\x64'),
-    (Join-Path $MsvcRoot 'bin\HostX86'),
-    (Join-Path $MsvcRoot 'bin'),
-    (Join-Path $MsvcRoot 'Common7\IDE\VC\VCPackages'),
-    $SdkBin,
-    (Join-Path $KitRoot 'bin\x64'),
-    (Join-Path $KitRoot 'bin\x86'),
-    $env:PATH
-) -join ';')
+$CargoBin = Split-Path -Parent (Get-Command cargo -ErrorAction Stop).Source
+$PathCandidates = @($MsvcBin, $SdkBin, $CargoBin) + ($env:PATH -split ';')
+$PathEntries = [System.Collections.Generic.List[string]]::new()
+$SeenPathEntries = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+$PathLength = 0
+$SkippedPathEntries = 0
+foreach ($Entry in $PathCandidates) {
+    if ([string]::IsNullOrWhiteSpace($Entry)) { continue }
+    $NormalizedEntry = $Entry.Trim().Trim('"').TrimEnd('\', '/')
+    if (-not $SeenPathEntries.Add($NormalizedEntry)) { continue }
+
+    $SeparatorLength = if ($PathEntries.Count -eq 0) { 0 } else { 1 }
+    if ($PathLength + $Entry.Length + $SeparatorLength -gt 32000) {
+        $SkippedPathEntries++
+        continue
+    }
+    $PathEntries.Add($Entry)
+    $PathLength += $Entry.Length + $SeparatorLength
+}
+$env:PATH = [string]::Join(';', $PathEntries)
+if ($SkippedPathEntries -gt 0) {
+    Write-Warning "Skipped $SkippedPathEntries PATH entries to stay below the Windows environment-variable limit."
+}
 $env:INCLUDE = (@(
     (Join-Path $MsvcRoot 'include'),
     (Join-Path $MsvcRoot 'atlmfc\include'),

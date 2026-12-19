@@ -7,12 +7,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use cozi_core::{
+    AnimeIdMapping, AnimeMediaType, AnimeOverride, EngineError, Freshness, MediaKind, ProviderId,
+    Result, Shelf, ShelfKey, TitleDetails, TitleId, TitleSummary,
+};
 use directories::ProjectDirs;
 use rusqlite::{Connection, OptionalExtension, params};
-use cozi_core::{
-    EngineError, Freshness, MediaKind, ProviderId, Result, Shelf, ShelfKey, TitleDetails, TitleId,
-    TitleSummary,
-};
 use tracing::{info, warn};
 
 /// 170 days in seconds (under TMDB's 6-month / 180-day cache ceiling).
@@ -541,6 +541,301 @@ impl Store {
         }))
     }
 
+    pub fn replace_anime_id_map(&self, rows: &[AnimeIdMapping]) -> Result<()> {
+        let mut conn = self
+            .cache_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("cache lock poisoned".into()))?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| EngineError::Storage(e.to_string()))?;
+        tx.execute("DELETE FROM id_map", [])
+            .map_err(|e| EngineError::Storage(e.to_string()))?;
+        {
+            let mut insert = tx
+                .prepare(
+                    "INSERT INTO id_map (
+                        anilist_id, mal_id, anidb_id, kitsu_id, tvdb_id, tmdb_id,
+                        media_type, tmdb_season, episode_offset, source, verified
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                )
+                .map_err(|e| EngineError::Storage(e.to_string()))?;
+            for row in rows {
+                let media_type = row.media_type.map(|kind| match kind {
+                    AnimeMediaType::Movie => "movie",
+                    AnimeMediaType::Series => "series",
+                });
+                insert
+                    .execute(params![
+                        row.anilist_id as i64,
+                        row.mal_id.map(|id| id as i64),
+                        row.anidb_id.map(|id| id as i64),
+                        row.kitsu_id.map(|id| id as i64),
+                        row.tvdb_id.map(|id| id as i64),
+                        row.tmdb_id.map(|id| id as i64),
+                        media_type,
+                        row.tmdb_season.map(i64::from),
+                        row.episode_offset,
+                        row.source,
+                        row.verified,
+                    ])
+                    .map_err(|e| EngineError::Storage(e.to_string()))?;
+            }
+        }
+        tx.commit().map_err(|e| EngineError::Storage(e.to_string()))
+    }
+
+    pub fn replace_anime_id_map_and_state(
+        &self,
+        rows: &[AnimeIdMapping],
+        source: &str,
+        etag: Option<&str>,
+        synced_at: i64,
+    ) -> Result<()> {
+        if rows.is_empty() {
+            return Err(EngineError::Storage(
+                "refusing to replace anime ID map with an empty dataset".into(),
+            ));
+        }
+        let mut conn = self
+            .cache_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("cache lock poisoned".into()))?;
+        let tx = conn
+            .transaction()
+            .map_err(|e| EngineError::Storage(e.to_string()))?;
+        tx.execute("DELETE FROM id_map", [])
+            .map_err(|e| EngineError::Storage(e.to_string()))?;
+        {
+            let mut insert = tx
+                .prepare(
+                    "INSERT INTO id_map (
+                        anilist_id, mal_id, anidb_id, kitsu_id, tvdb_id, tmdb_id,
+                        media_type, tmdb_season, episode_offset, source, verified
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                )
+                .map_err(|e| EngineError::Storage(e.to_string()))?;
+            for row in rows {
+                let media_type = row.media_type.map(|kind| match kind {
+                    AnimeMediaType::Movie => "movie",
+                    AnimeMediaType::Series => "series",
+                });
+                insert
+                    .execute(params![
+                        row.anilist_id as i64,
+                        row.mal_id.map(|id| id as i64),
+                        row.anidb_id.map(|id| id as i64),
+                        row.kitsu_id.map(|id| id as i64),
+                        row.tvdb_id.map(|id| id as i64),
+                        row.tmdb_id.map(|id| id as i64),
+                        media_type,
+                        row.tmdb_season.map(i64::from),
+                        row.episode_offset,
+                        row.source,
+                        row.verified,
+                    ])
+                    .map_err(|e| EngineError::Storage(e.to_string()))?;
+            }
+        }
+        tx.execute(
+            "INSERT INTO anime_dataset_state (source, etag, synced_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(source) DO UPDATE SET etag = excluded.etag, synced_at = excluded.synced_at",
+            params![source, etag, synced_at],
+        )
+        .map_err(|e| EngineError::Storage(e.to_string()))?;
+        tx.commit().map_err(|e| EngineError::Storage(e.to_string()))
+    }
+
+    pub fn anime_id_mappings(&self, anilist_id: u64) -> Result<Vec<AnimeIdMapping>> {
+        let conn = self
+            .cache_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("cache lock poisoned".into()))?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT mal_id, anidb_id, kitsu_id, tvdb_id, tmdb_id, media_type,
+                        tmdb_season, episode_offset, source, verified
+                 FROM id_map WHERE anilist_id = ?1 ORDER BY verified DESC, mapping_id",
+            )
+            .map_err(|e| EngineError::Storage(e.to_string()))?;
+        let rows = stmt
+            .query_map(params![anilist_id as i64], |row| {
+                let media_type: Option<String> = row.get(5)?;
+                Ok(AnimeIdMapping {
+                    anilist_id,
+                    mal_id: row.get::<_, Option<i64>>(0)?.map(|id| id as u64),
+                    anidb_id: row.get::<_, Option<i64>>(1)?.map(|id| id as u64),
+                    kitsu_id: row.get::<_, Option<i64>>(2)?.map(|id| id as u64),
+                    tvdb_id: row.get::<_, Option<i64>>(3)?.map(|id| id as u64),
+                    tmdb_id: row.get::<_, Option<i64>>(4)?.map(|id| id as u64),
+                    media_type: match media_type.as_deref() {
+                        Some("movie") => Some(AnimeMediaType::Movie),
+                        Some("series") => Some(AnimeMediaType::Series),
+                        _ => None,
+                    },
+                    tmdb_season: row.get::<_, Option<i64>>(6)?.map(|id| id as u32),
+                    episode_offset: row.get(7)?,
+                    source: row.get(8)?,
+                    verified: row.get(9)?,
+                })
+            })
+            .map_err(|e| EngineError::Storage(e.to_string()))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| EngineError::Storage(e.to_string()))
+    }
+
+    pub fn anime_id_for_tmdb(
+        &self,
+        tmdb_id: u64,
+        media_type: AnimeMediaType,
+    ) -> Result<Option<u64>> {
+        let conn = self
+            .cache_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("cache lock poisoned".into()))?;
+        let kind = match media_type {
+            AnimeMediaType::Movie => "movie",
+            AnimeMediaType::Series => "series",
+        };
+        conn.query_row(
+            "SELECT anilist_id FROM id_map
+             WHERE tmdb_id = ?1 AND media_type = ?2 AND verified = 1
+             ORDER BY mapping_id LIMIT 1",
+            params![tmdb_id as i64, kind],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()
+        .map(|id| id.map(|id| id as u64))
+        .map_err(|e| EngineError::Storage(e.to_string()))
+    }
+
+    pub fn anime_dataset_state(&self, source: &str) -> Result<Option<(Option<String>, i64)>> {
+        let conn = self
+            .cache_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("cache lock poisoned".into()))?;
+        conn.query_row(
+            "SELECT etag, synced_at FROM anime_dataset_state WHERE source = ?1",
+            params![source],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| EngineError::Storage(e.to_string()))
+    }
+
+    pub fn set_anime_dataset_state(
+        &self,
+        source: &str,
+        etag: Option<&str>,
+        synced_at: i64,
+    ) -> Result<()> {
+        let conn = self
+            .cache_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("cache lock poisoned".into()))?;
+        conn.execute(
+            "INSERT INTO anime_dataset_state (source, etag, synced_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(source) DO UPDATE SET etag = excluded.etag, synced_at = excluded.synced_at",
+            params![source, etag, synced_at],
+        )
+        .map_err(|e| EngineError::Storage(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn load_anime_episode_cache(&self, anilist_id: u64) -> Result<Option<String>> {
+        let conn = self
+            .cache_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("cache lock poisoned".into()))?;
+        let row: Option<(String, i64)> = conn
+            .query_row(
+                "SELECT payload_json, expires_at FROM anime_episode_cache WHERE anilist_id = ?1",
+                params![anilist_id as i64],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| EngineError::Storage(e.to_string()))?;
+        Ok(row.and_then(|(payload, expires_at)| (now_unix() < expires_at).then_some(payload)))
+    }
+
+    pub fn save_anime_episode_cache(
+        &self,
+        anilist_id: u64,
+        payload_json: &str,
+        ttl_secs: i64,
+    ) -> Result<()> {
+        let conn = self
+            .cache_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("cache lock poisoned".into()))?;
+        let now = now_unix();
+        conn.execute(
+            "INSERT INTO anime_episode_cache (anilist_id, payload_json, fetched_at, expires_at)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(anilist_id) DO UPDATE SET payload_json = excluded.payload_json,
+                 fetched_at = excluded.fetched_at, expires_at = excluded.expires_at",
+            params![anilist_id as i64, payload_json, now, now + ttl_secs],
+        )
+        .map_err(|e| EngineError::Storage(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn set_anime_override(&self, mapping: &AnimeOverride) -> Result<()> {
+        let conn = self
+            .user_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("user lock poisoned".into()))?;
+        let media_type = match mapping.media_type {
+            AnimeMediaType::Movie => "movie",
+            AnimeMediaType::Series => "series",
+        };
+        conn.execute(
+            "INSERT INTO anime_overrides (anilist_id, tmdb_id, media_type, tmdb_season, note, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(anilist_id) DO UPDATE SET tmdb_id = excluded.tmdb_id,
+                 media_type = excluded.media_type, tmdb_season = excluded.tmdb_season,
+                 note = excluded.note, updated_at = excluded.updated_at",
+            params![
+                mapping.anilist_id as i64,
+                mapping.tmdb_id as i64,
+                media_type,
+                mapping.tmdb_season.map(i64::from),
+                mapping.note,
+                now_unix(),
+            ],
+        )
+        .map_err(|e| EngineError::Storage(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn anime_override(&self, anilist_id: u64) -> Result<Option<AnimeOverride>> {
+        let conn = self
+            .user_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("user lock poisoned".into()))?;
+        let row: Option<(i64, String, Option<i64>, Option<String>)> = conn
+            .query_row(
+                "SELECT tmdb_id, media_type, tmdb_season, note FROM anime_overrides WHERE anilist_id = ?1",
+                params![anilist_id as i64],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .optional()
+            .map_err(|e| EngineError::Storage(e.to_string()))?;
+        Ok(
+            row.map(|(tmdb_id, media_type, tmdb_season, note)| AnimeOverride {
+                anilist_id,
+                tmdb_id: tmdb_id as u64,
+                media_type: if media_type == "movie" {
+                    AnimeMediaType::Movie
+                } else {
+                    AnimeMediaType::Series
+                },
+                tmdb_season: tmdb_season.map(|season| season as u32),
+                note,
+            }),
+        )
+    }
+
     pub fn record_image_file(&self, cache_key: &str, rel_path: &str, bytes: u64) -> Result<()> {
         let conn = self
             .cache_conn
@@ -617,7 +912,7 @@ pub fn now_unix() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cozi_core::{MediaKind, ProviderId, TitleSummary};
+    use cozi_core::{AnimeIdMapping, AnimeMediaType, MediaKind, ProviderId, TitleSummary};
 
     #[test]
     fn load_details_respects_expires_at() {
@@ -660,6 +955,15 @@ mod tests {
             seasons_count: None,
             episodes: vec![],
             logo_path: None,
+            logo_provider: None,
+            videos: vec![],
+            recommendations: vec![],
+            watch_providers: vec![],
+            anime_metadata: None,
+            anime_episode_mappings: vec![],
+            next_episode: None,
+            next_air_date: None,
+            field_sources: HashMap::new(),
         };
 
         store.save_details(title_id, &details, 3600).unwrap();
@@ -667,6 +971,58 @@ mod tests {
 
         store.save_details(title_id, &details, -10).unwrap();
         assert!(store.load_details(title_id).unwrap().is_none());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn fribb_map_and_sync_state_are_updated_together_and_empty_data_is_rejected() {
+        let tmp = std::env::temp_dir().join(format!("cozi_anime_map_test_{}", std::process::id()));
+        let paths = StoragePaths::resolve(Some(&tmp), Some(&tmp)).unwrap();
+        let store = Store::open(paths).unwrap();
+        let source = "fribb-test";
+
+        assert!(
+            store
+                .replace_anime_id_map_and_state(&[], source, Some("empty"), 10)
+                .is_err()
+        );
+        assert_eq!(store.anime_dataset_state(source).unwrap(), None);
+        assert!(store.anime_id_mappings(113415).unwrap().is_empty());
+
+        let mapping = AnimeIdMapping {
+            anilist_id: 113415,
+            mal_id: Some(49926),
+            anidb_id: None,
+            kitsu_id: None,
+            tvdb_id: None,
+            tmdb_id: Some(95479),
+            media_type: Some(AnimeMediaType::Series),
+            tmdb_season: Some(2),
+            episode_offset: Some(24),
+            source: "fribb".into(),
+            verified: true,
+        };
+        store
+            .replace_anime_id_map_and_state(&[mapping], source, Some("etag-value"), 123)
+            .unwrap();
+        assert_eq!(
+            store.anime_dataset_state(source).unwrap(),
+            Some((Some("etag-value".into()), 123))
+        );
+        assert_eq!(store.anime_id_mappings(113415).unwrap().len(), 1);
+        assert_eq!(
+            store
+                .anime_id_for_tmdb(95479, AnimeMediaType::Series)
+                .unwrap(),
+            Some(113415)
+        );
+        assert_eq!(
+            store
+                .anime_id_for_tmdb(95479, AnimeMediaType::Movie)
+                .unwrap(),
+            None
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

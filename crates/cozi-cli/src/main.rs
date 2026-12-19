@@ -56,7 +56,7 @@ fn main() -> anyhow::Result<()> {
             )
         })?;
         cozi_secrets::set_secret(kind, &key)?;
-        println!("Saved {provider} API key to OS credential store.");
+        println!("Saved {provider} API key to the local secrets file.");
         return Ok(());
     }
 
@@ -153,6 +153,7 @@ fn main() -> anyhow::Result<()> {
             handle.send(Command::LoadDetails {
                 request_id: RequestId(1),
                 title_id: TitleId(title_id),
+                include_external_ratings: true,
             })?;
             while let Ok(ev) = handle.event_rx.recv() {
                 match ev {

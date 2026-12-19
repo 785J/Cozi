@@ -14,7 +14,9 @@ pub use command::{
 pub use config::{EngineConfig, ProxyConfig, ProxyKind};
 pub use error::{EngineError, Result};
 pub use media::{
-    CatalogSection, EpisodeSummary, MediaId, MediaItem, MediaKind, PersonCredit, ProviderId,
-    ProviderRef, Shelf, ShelfKey, StreamFormat, StreamSource, TitleDetails, TitleId, TitleSummary,
+    AnimeEpisodeMapping, AnimeIdMapping, AnimeMediaType, AnimeMetadata, AnimeOverride,
+    CatalogSection, EpisodeSummary, ExternalRating, Genre, MediaId, MediaItem, MediaKind,
+    PersonCredit, ProviderId, ProviderRef, Shelf, ShelfKey, StreamFormat, StreamSource,
+    TitleDetails, TitleId, TitleSummary, VideoLink, WatchProvider,
 };
 pub use playback::{PlaybackState, PlaybackStatus, TrackInfo};

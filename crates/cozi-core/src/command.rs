@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use crate::error::EngineError;
-use crate::media::{MediaKind, ProviderId, Shelf, TitleDetails, TitleId, TitleSummary};
+use crate::media::{Genre, MediaKind, ProviderId, Shelf, TitleDetails, TitleId, TitleSummary};
 
 /// Monotonic request ID for UI supersession (prevents stale results overwriting newer ones).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -106,9 +106,21 @@ pub enum Command {
         kind: MediaKind,
         genre_id: u32,
     },
+    LoadGenres {
+        request_id: RequestId,
+        kind: MediaKind,
+    },
+    LoadAnimeGenres {
+        request_id: RequestId,
+    },
+    LoadAnimeCatalog {
+        request_id: RequestId,
+        genre: Option<String>,
+    },
     LoadDetails {
         request_id: RequestId,
         title_id: TitleId,
+        include_external_ratings: bool,
     },
     Search {
         request_id: RequestId,
@@ -137,6 +149,20 @@ pub enum Event {
     Discovered {
         request_id: RequestId,
         shelf: Arc<Shelf>,
+    },
+    GenresLoaded {
+        request_id: RequestId,
+        kind: MediaKind,
+        genres: Arc<[Genre]>,
+    },
+    AnimeGenresLoaded {
+        request_id: RequestId,
+        genres: Arc<[String]>,
+    },
+    AnimeCatalogLoaded {
+        request_id: RequestId,
+        genre: Option<String>,
+        shelves: Arc<[Shelf]>,
     },
     Home {
         request_id: RequestId,

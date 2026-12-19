@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, RETRY_AFTER};
-use reqwest::{Client, Proxy, StatusCode, redirect::Policy};
 use cozi_core::{EngineConfig, EngineError, HostHealth, HostId, ProxyKind, Result};
+use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, ETAG, IF_NONE_MATCH, RETRY_AFTER};
+use reqwest::{Client, Method, Proxy, StatusCode, redirect::Policy};
 use tokio::sync::{Mutex, Semaphore, broadcast};
 use tracing::{debug, warn};
 use url::Url;
@@ -17,12 +17,27 @@ const MAX_IMAGE_BYTES: usize = 16 * 1024 * 1024; // 16 MiB
 const BREAKER_THRESHOLD: u32 = 5;
 const BREAKER_COOLDOWN: Duration = Duration::from_secs(30);
 
+fn api_redirect_allowed(from: &Url, to: &Url) -> bool {
+    from.scheme() == "https"
+        && to.scheme() == "https"
+        && from.host_str() == to.host_str()
+        && from.port_or_known_default() == to.port_or_known_default()
+        && to.username().is_empty()
+        && to.password().is_none()
+}
+
 fn provider_name(host: HostId) -> &'static str {
     match host {
         HostId::Custom(1) => "omdb",
         HostId::Custom(2) => "mdblist",
         HostId::Custom(3) => "fanart",
         HostId::Custom(4) => "trakt",
+        HostId::Custom(5) => "tvmaze",
+        HostId::Custom(6) => "tvdb",
+        HostId::Custom(7) => "anilist",
+        HostId::Custom(8) => "kitsu",
+        HostId::Custom(9) => "fribb",
+        HostId::Custom(10) => "ani.zip",
         HostId::TmdbApiPrimary | HostId::TmdbApiFallback | HostId::TmdbImages => "tmdb",
         HostId::Custom(_) => "custom",
     }
@@ -48,6 +63,13 @@ impl Default for BreakerState {
 type InflightResult = std::result::Result<Bytes, EngineError>;
 
 /// Managed HTTP/2 + rustls networking layer with failover, coalescing, and rate-limit safety.
+#[derive(Debug, Clone)]
+pub struct ConditionalJsonBytes {
+    pub body: Bytes,
+    pub etag: Option<String>,
+    pub not_modified: bool,
+}
+
 pub struct NetClient {
     api_client: Client,
     image_client: Client,
@@ -96,8 +118,18 @@ impl NetClient {
             .user_agent("Cozi/0.1 (pure-rust-ott)");
 
         if is_api {
-            // Inspect 3xx manually to catch ISP captive/block portals instead of blindly following.
-            builder = builder.redirect(Policy::none());
+            builder = builder.redirect(Policy::custom(|attempt| {
+                if attempt.previous().len() < 3
+                    && attempt
+                        .previous()
+                        .last()
+                        .is_some_and(|from| api_redirect_allowed(from, attempt.url()))
+                {
+                    attempt.follow()
+                } else {
+                    attempt.stop()
+                }
+            }));
         } else {
             builder = builder.redirect(Policy::limited(3));
         }
@@ -241,12 +273,102 @@ impl NetClient {
         res
     }
 
+    pub async fn get_json_bytes_with_etag(
+        &self,
+        host: HostId,
+        url: &Url,
+        etag: Option<&str>,
+        max_bytes: usize,
+    ) -> Result<ConditionalJsonBytes> {
+        if self.simulate_offline {
+            return Err(EngineError::Offline);
+        }
+        if let Some(blocked) = &self.simulate_blocked_host
+            && url.host_str() == Some(blocked.as_str())
+        {
+            self.record_failure(host, true).await;
+            return Err(EngineError::HostBlocked {
+                host,
+                evidence: "simulated host block".into(),
+            });
+        }
+        if self.is_circuit_open(host).await {
+            return Err(EngineError::HostBlocked {
+                host,
+                evidence: "circuit breaker open".into(),
+            });
+        }
+        self.execute_api_request_with_retries(host, Method::GET, url, None, None, etag, max_bytes)
+            .await
+    }
+
+    pub async fn post_json_bytes(
+        &self,
+        host: HostId,
+        url: &Url,
+        bearer_token: Option<&str>,
+        body: &[u8],
+    ) -> Result<Bytes> {
+        if self.simulate_offline {
+            return Err(EngineError::Offline);
+        }
+        if let Some(blocked) = &self.simulate_blocked_host
+            && url.host_str() == Some(blocked.as_str())
+        {
+            self.record_failure(host, true).await;
+            return Err(EngineError::HostBlocked {
+                host,
+                evidence: "simulated host block".into(),
+            });
+        }
+        if self.is_circuit_open(host).await {
+            return Err(EngineError::HostBlocked {
+                host,
+                evidence: "circuit breaker open".into(),
+            });
+        }
+        self.execute_api_request_with_retries(
+            host,
+            Method::POST,
+            url,
+            bearer_token,
+            Some(body.to_vec()),
+            None,
+            MAX_API_BYTES,
+        )
+        .await
+        .map(|response| response.body)
+    }
+
     async fn execute_api_with_retries(
         &self,
         host: HostId,
         url: &Url,
         bearer_token: Option<&str>,
     ) -> Result<Bytes> {
+        self.execute_api_request_with_retries(
+            host,
+            Method::GET,
+            url,
+            bearer_token,
+            None,
+            None,
+            MAX_API_BYTES,
+        )
+        .await
+        .map(|response| response.body)
+    }
+
+    async fn execute_api_request_with_retries(
+        &self,
+        host: HostId,
+        method: Method,
+        url: &Url,
+        bearer_token: Option<&str>,
+        body: Option<Vec<u8>>,
+        if_none_match: Option<&str>,
+        max_bytes: usize,
+    ) -> Result<ConditionalJsonBytes> {
         let mut attempt = 0u32;
         loop {
             attempt += 1;
@@ -263,11 +385,21 @@ impl NetClient {
 
             let mut req = self
                 .api_client
-                .get(url.clone())
+                .request(method.clone(), url.clone())
                 .header(ACCEPT, "application/json");
+            if let Some(body) = &body {
+                req = req
+                    .header(CONTENT_TYPE, "application/json")
+                    .body(body.clone());
+            }
+            if let Some(etag) = if_none_match {
+                req = req.header(IF_NONE_MATCH, etag);
+            }
             if let Some(token) = bearer_token {
                 if url.host_str() == Some("api.trakt.tv") {
-                    req = req.header("trakt-api-key", token).header("trakt-api-version", "2");
+                    req = req
+                        .header("trakt-api-key", token)
+                        .header("trakt-api-version", "2");
                 } else {
                     req = req.header(AUTHORIZATION, format!("Bearer {token}"));
                 }
@@ -297,6 +429,18 @@ impl NetClient {
             };
 
             let status = resp.status();
+            if status == StatusCode::NOT_MODIFIED {
+                self.record_success(host).await;
+                return Ok(ConditionalJsonBytes {
+                    body: Bytes::new(),
+                    etag: resp
+                        .headers()
+                        .get(ETAG)
+                        .and_then(|value| value.to_str().ok())
+                        .map(str::to_owned),
+                    not_modified: true,
+                });
+            }
             if status.is_redirection() {
                 let loc = resp
                     .headers()
@@ -384,26 +528,34 @@ impl NetClient {
             }
 
             if let Some(len) = resp.content_length()
-                && len as usize > MAX_API_BYTES
+                && len as usize > max_bytes
             {
-                return Err(EngineError::Network(
-                    "API response exceeds 4 MiB limit".into(),
-                ));
+                return Err(EngineError::Network(format!(
+                    "API response exceeds {max_bytes} byte limit"
+                )));
             }
 
+            let response_etag = resp
+                .headers()
+                .get(ETAG)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
             let body = resp
                 .bytes()
                 .await
                 .map_err(|e| EngineError::Network(format!("read body: {e}")))?;
-            if body.len() > MAX_API_BYTES {
-                return Err(EngineError::Network(
-                    "API response exceeds 4 MiB limit".into(),
-                ));
+            if body.len() > max_bytes {
+                return Err(EngineError::Network(format!(
+                    "API response exceeds {max_bytes} byte limit"
+                )));
             }
-
             self.record_success(host).await;
-            debug!(%host, path = url.path(), bytes = body.len(), "API GET ok");
-            return Ok(body);
+            debug!(%host, path = url.path(), bytes = body.len(), "API request ok");
+            return Ok(ConditionalJsonBytes {
+                body,
+                etag: response_etag,
+                not_modified: false,
+            });
         }
     }
 
@@ -462,6 +614,24 @@ fn classify_reqwest_error(host: HostId, err: &reqwest::Error) -> EngineError {
         EngineError::TlsFailure { host, detail: msg }
     } else {
         EngineError::Network(msg)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::api_redirect_allowed;
+    use url::Url;
+
+    #[test]
+    fn api_redirects_must_remain_on_the_same_https_origin() {
+        let source = Url::parse("https://api.tvmaze.com/lookup/shows?imdb=tt123").unwrap();
+        let same_origin = Url::parse("https://api.tvmaze.com/shows/96169").unwrap();
+        let other_host = Url::parse("https://evil.example/shows/96169").unwrap();
+        let insecure = Url::parse("http://api.tvmaze.com/shows/96169").unwrap();
+
+        assert!(api_redirect_allowed(&source, &same_origin));
+        assert!(!api_redirect_allowed(&source, &other_host));
+        assert!(!api_redirect_allowed(&source, &insecure));
     }
 }
 

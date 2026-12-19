@@ -933,6 +933,7 @@ name = "cozi-core"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "url",
  "uuid",
@@ -950,6 +951,7 @@ dependencies = [
  "cozi-storage",
  "cozi-tmdb",
  "flume",
+ "serde_json",
  "tokio",
  "tokio-util",
  "tracing",
@@ -963,6 +965,7 @@ dependencies = [
  "cozi-network",
  "serde",
  "serde_json",
+ "tokio",
  "url",
 ]
 
@@ -980,6 +983,7 @@ dependencies = [
  "sha2",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]

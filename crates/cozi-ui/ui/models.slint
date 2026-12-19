@@ -5,11 +5,23 @@ export struct MediaSummary {
     kind-label: string,
     initials: string,
     has-poster: bool,
+    has-backdrop: bool,
+    poster-loading: bool,
+    backdrop-loading: bool,
+    landscape: bool,
     poster: image,
     backdrop: image,
     logo: image,
     has-logo: bool,
     metadata: string,
+    has-tmdb-rating: bool,
+    tmdb-rating: string,
+    has-anilist-rating: bool,
+    anilist-rating: string,
+    has-imdb-rating: bool,
+    imdb-rating: string,
+    has-rt-rating: bool,
+    rt-rating: string,
     overview: string,
 }
 
@@ -20,11 +32,13 @@ export struct ShelfModel {
 }
 
 export struct ContinueSummary {
+    id: string,
     title: string,
+    logo: image,
+    has-logo: bool,
     subtitle: string,
-    progress-label: string,
-    overview: string,
     image: image,
     progress: float,
     has-progress: bool,
+    image-loading: bool,
 }

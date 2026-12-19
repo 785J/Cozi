@@ -1,0 +1,133 @@
+import { Theme } from "../../../cozi-theme/ui/theme.slint";
+
+export component EmptyState inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <string> query: "";
+    callback search-requested(string);
+    private property <bool> search-hovered: false;
+
+    width: 100%;
+    height: 100%;
+    background: transparent;
+
+    VerticalLayout {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(560px, max(0px, parent.width - 40px));
+        height: 248px;
+        spacing: 12px;
+
+        Text {
+            width: 100%;
+            height: 40px;
+            text: root.title;
+            color: Theme.textPrimary;
+            font-size: min(26px, max(21px, root.width * 0.046));
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            max-lines: 2;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+
+        Text {
+            width: 100%;
+            height: 44px;
+            text: root.description;
+            color: Theme.textSecondary;
+            font-size: 14px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            width: 100%;
+            height: 52px;
+            Rectangle { horizontal-stretch: 1; background: transparent; }
+            Rectangle {
+            width: min(460px, parent.width);
+            height: 52px;
+            border-radius: 26px;
+            border-width: 1px;
+            border-color: search-input.has-focus ? Theme.luminous.with-alpha(0.65) : Theme.borderSubtle;
+            background: Theme.bgSurface;
+            animate border-color { duration: 150ms; }
+
+            Image {
+                x: 16px;
+                y: (parent.height - self.height) / 2;
+                width: 18px;
+                height: 18px;
+                source: @image-url("../../../cozi-ui/assets/icons/search.svg");
+                colorize: Theme.textSecondary;
+            }
+
+            Text {
+                x: 48px;
+                width: max(0px, parent.width - 164px);
+                height: 100%;
+                text: search-input.text == "" ? "Search films, shows, people…" : "";
+                color: Theme.textSecondary;
+                font-size: 13px;
+                vertical-alignment: center;
+            }
+
+            search-input := TextInput {
+                x: 48px;
+                width: max(0px, parent.width - 164px);
+                height: 100%;
+                text: root.query;
+                color: Theme.textPrimary;
+                font-size: 14px;
+                vertical-alignment: center;
+                accepted => {
+                    if (search-input.text != "") { root.search-requested(search-input.text); }
+                }
+            }
+
+            Rectangle {
+                x: parent.width - 100px;
+                y: 6px;
+                width: 90px;
+                height: 40px;
+                border-radius: 20px;
+                background: root.search-hovered ? Theme.luminous : Theme.bgElevated;
+                animate background { duration: 150ms; }
+                Text {
+                    width: 100%;
+                    height: 100%;
+                    text: "Search";
+                    color: root.search-hovered ? Theme.bgCanvas : Theme.textPrimary;
+                    font-size: 13px;
+                    font-weight: 650;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                search-touch := TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    mouse-cursor: pointer;
+                    changed has-hover => { root.search-hovered = self.has-hover; }
+                    clicked => {
+                        if (search-input.text != "") { root.search-requested(search-input.text); }
+                    }
+                }
+            }
+            }
+            Rectangle { horizontal-stretch: 1; background: transparent; }
+        }
+
+        Text {
+            width: 100%;
+            height: 24px;
+            text: "A great story is one search away.";
+            color: Theme.luminous;
+            font-size: 13px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}

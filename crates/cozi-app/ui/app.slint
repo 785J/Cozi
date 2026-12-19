@@ -1,9 +1,16 @@
 import { Theme } from "../../cozi-theme/ui/theme.slint";
-import { MediaSummary, ShelfModel } from "../../cozi-ui/ui/models.slint";
+import { ContinueSummary, MediaSummary, ShelfModel } from "../../cozi-ui/ui/models.slint";
 import { Sidebar } from "../../cozi-ui/ui/components/sidebar.slint";
 import { TopBar } from "../../cozi-ui/ui/components/top_bar.slint";
 import { HeroBanner } from "../../cozi-ui/ui/components/hero_banner.slint";
 import { MediaRail } from "../../cozi-ui/ui/components/media_rail.slint";
+import { ContinueCard } from "../../cozi-ui/ui/components/continue_card.slint";
+
+import { SearchPage } from "./pages/search_page.slint";
+import { EmptyState } from "./pages/empty_state.slint";
+import { SettingsPage } from "./pages/settings_page.slint";
+import { SkeletonBlock } from "../../cozi-ui/ui/components/skeleton_block.slint";
+import { SkeletonMediaCard } from "../../cozi-ui/ui/components/skeleton_media_card.slint";
 
 export struct GenreOption {
     id: string,
@@ -43,14 +50,132 @@ component GenreChip inherits Rectangle {
     }
 }
 
+component HeroLoadingSkeleton inherits Rectangle {
+    in property <length> hero-height: 520px;
+    in property <float> phase: 0.4;
+
+    width: 100%;
+    height: root.hero-height;
+    background: transparent;
+    clip: false;
+
+    SkeletonBlock {
+        width: 100%;
+        height: root.hero-height;
+        corner-radius: 0px;
+        phase: root.phase;
+    }
+
+    SkeletonBlock {
+        x: 76px;
+        y: root.hero-height * 0.48;
+        width: min(420px, max(200px, root.width * 0.3));
+        height: min(82px, max(54px, root.hero-height * 0.14));
+        corner-radius: 8px;
+        phase: root.phase;
+    }
+
+    SkeletonBlock {
+        x: 76px;
+        y: root.hero-height * 0.62;
+        width: min(240px, max(160px, root.width * 0.2));
+        height: 14px;
+        corner-radius: 7px;
+        phase: root.phase;
+    }
+
+    SkeletonBlock {
+        x: 76px;
+        y: root.hero-height * 0.68;
+        width: min(440px, max(220px, root.width * 0.32));
+        height: min(54px, max(40px, root.hero-height * 0.09));
+        corner-radius: 8px;
+        phase: root.phase;
+    }
+
+    SkeletonBlock {
+        x: 76px;
+        y: root.hero-height * 0.8;
+        width: 114px;
+        height: 44px;
+        corner-radius: 22px;
+        phase: root.phase;
+    }
+
+}
+
+component ContinueHistoryRail inherits Rectangle {
+    in property <[ContinueSummary]> items: [];
+    in property <float> skeleton-phase: 0.4;
+    callback play-requested(string);
+
+    private property <length> card-width: min(342px, max(260px, root.width * 0.28));
+    private property <length> card-height: card-width * 9 / 16;
+
+    width: 100%;
+    height: 44px + card-height;
+    background: transparent;
+    clip: false;
+
+    Text {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 34px;
+        text: "Continue Watching";
+        color: Theme.textPrimary;
+        font-size: 24px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+
+    Flickable {
+        x: 0;
+        y: 44px;
+        width: 100%;
+        height: root.card-height;
+        interactive: true;
+
+        HorizontalLayout {
+            height: parent.height;
+            spacing: 14px;
+            for item in root.items: ContinueCard {
+                item: item;
+                card-width: root.card-width;
+                card-height: root.card-height;
+                skeleton-phase: root.skeleton-phase;
+                play-requested(id) => { root.play-requested(id); }
+            }
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     no-frame: false;
     title: "Cozi";
     background: Theme.bgCanvas;
 
-    in-out property <string> active-page: "Movies";
+    in-out property <string> active-page: "Home";
     in-out property <[ShelfModel]> shelves: [];
+    in-out property <[ContinueSummary]> continue-items: [];
     in-out property <MediaSummary> featured-item;
+    in-out property <bool> has-detail: false;
+    in-out property <bool> details-loading: false;
+    in-out property <bool> content-loading: false;
+    private property <bool> catalog-hero-loading: root.content-loading && (
+        root.active-page == "Home"
+        || root.active-page == "Movies"
+        || root.active-page == "TV"
+        || root.active-page == "Anime"
+        || root.active-page == "Trending"
+    );
+    in-out property <bool> popular-loading: false;
+    in-out property <float> skeleton-phase: 0.4;
+    in-out property <string> detail-title: "";
+    in-out property <string> detail-metadata: "";
+    in-out property <string> detail-genres: "";
+    in-out property <string> detail-overview: "";
+    in-out property <string> detail-cast: "";
     in-out property <image> hero-backdrop;
     in-out property <image> hero-logo;
     in-out property <image> previous-hero-backdrop;
@@ -63,6 +188,10 @@ export component MainWindow inherits Window {
     in-out property <int> total-slides: 1;
     in-out property <int> hero-transition-id: 0;
     out property <length> hero-height: min(680px, max(360px, min(root.width * 0.5625, root.height * 0.75)));
+
+    in-out property <bool> landscape-cards: false;
+    in-out property <bool> custom-titlebar: false;
+    in-out property <string> toast-message: "";
     in-out property <string> page-title: "";
     in-out property <string> page-description: "";
     in-out property <string> empty-title: "Nothing here yet";
@@ -72,13 +201,22 @@ export component MainWindow inherits Window {
     in-out property <bool> has-status: false;
     in-out property <[GenreOption]> genres: [];
     in-out property <string> selected-genre: "";
-    in-out property <bool> quick-search-open: false;
+    in-out property <string> search-return-page: "Home";
+    in-out property <string> search-query: "";
+    in-out property <[MediaSummary]> search-results: [];
+    in-out property <[MediaSummary]> popular-titles: [];
+    in-out property <[MediaSummary]> recently-viewed: [];
+    in-out property <bool> search-loading: false;
+    in-out property <string> search-filter: "All";
     in-out property <bool> dark-mode: true;
     in-out property <bool> follows-system: true;
     in-out property <bool> window-maximized: false;
     in-out property <bool> native-maximize-hovered: false;
     callback page-selected(string);
     callback genre-selected(string);
+    callback search-requested(string);
+    callback search-filter-selected(string);
+    callback clear-recent-searches();
     callback refresh-requested();
     callback image-info-requested(string);
     callback add-requested(string);
@@ -86,6 +224,7 @@ export component MainWindow inherits Window {
     callback details-requested(string);
     callback theme-mode-changed(bool);
     callback follow-system-requested();
+    callback card-layout-changed(bool);
     callback minimize-requested();
     callback maximize-requested();
     callback close-requested();
@@ -98,6 +237,12 @@ export component MainWindow inherits Window {
 
         init => { self.focus(); }
 
+        Timer {
+            interval: 750ms;
+            running: true;
+            triggered => { root.skeleton-phase = root.skeleton-phase < 0.5 ? 0.72 : 0.28; }
+        }
+
         Rectangle {
             x: 0;
             y: 0;
@@ -108,10 +253,15 @@ export component MainWindow inherits Window {
 
         capture-key-pressed(event) => {
             if (event.modifiers.control && (event.text == "k" || event.text == "K")) {
-                root.quick-search-open = !root.quick-search-open;
+                if (root.active-page != "Search") {
+                    root.search-return-page = root.active-page;
+                    root.page-selected("Search");
+                } else {
+                    root.page-selected(root.search-return-page);
+                }
                 EventResult.accept
-            } else if (root.quick-search-open && event.text == Key.Escape) {
-                root.quick-search-open = false;
+            } else if (root.active-page == "Search" && event.text == Key.Escape) {
+                root.page-selected(root.search-return-page);
                 EventResult.accept
             } else {
                 EventResult.reject
@@ -131,47 +281,45 @@ export component MainWindow inherits Window {
                 y: 0;
                 width: 100%;
                 height: 100%;
+                visible: root.active-page != "Search";
                 content-height: page-content.height;
 
                 page-content := VerticalLayout {
                     width: parent.width;
                     min-width: 0px;
-                    height: max(parent.height, 900px + root.shelves.length * 382px);
+                    height: max(parent.height, 900px + root.shelves.length * (root.landscape-cards ? 190px : 360px));
                     spacing: 0px;
 
-                    if (root.has-featured): HeroBanner {
-                        item: root.featured-item;
-                        hero-height: root.hero-height;
-                        active-index: root.active-slide;
-                        total-slides: root.total-slides;
-                        transition-id: root.hero-transition-id;
-                        slide-indicators: root.slide-indicators;
-                        previous-backdrop: root.previous-hero-backdrop;
-                        has-previous-backdrop: root.has-previous-hero-backdrop;
-                        play-requested(id) => { root.play-requested(id); }
-                        details-requested(id) => { root.details-requested(id); }
-                    }
-
-                    if (root.has-featured): VerticalLayout {
+                    if (root.has-featured || root.catalog-hero-loading): Rectangle {
                         width: parent.width;
-                        height: 66px;
-                        padding-left: 76px;
-                        padding-right: 24px;
-                        padding-top: 16px;
-                        padding-bottom: 8px;
-                        spacing: 6px;
-                        Text {
-                            text: "Continue watching";
-                            color: Theme.textPrimary;
-                            font-size: 18px;
-                            font-weight: 600;
-                            vertical-alignment: center;
+                        height: root.hero-height;
+                        background: transparent;
+                        clip: false;
+
+                        if (root.has-featured): HeroBanner {
+                            x: 0;
+                            y: 0;
+                            width: 100%;
+                            item: root.featured-item;
+                            hero-height: root.hero-height;
+                            active-index: root.active-slide;
+                            total-slides: root.total-slides;
+                            transition-id: root.hero-transition-id;
+                            slide-indicators: root.slide-indicators;
+                            previous-backdrop: root.previous-hero-backdrop;
+                            has-previous-backdrop: root.has-previous-hero-backdrop;
+                            skeleton-phase: root.skeleton-phase;
+                            backdrop-loading: root.featured-item.backdrop-loading;
+                            play-requested(id) => { root.play-requested(id); }
+                            details-requested(id) => { root.details-requested(id); }
                         }
-                        Text {
-                            text: "Your in-progress titles will appear here.";
-                            color: Theme.textSecondary;
-                            font-size: 12px;
-                            vertical-alignment: center;
+
+                        if (!root.has-featured && root.catalog-hero-loading): HeroLoadingSkeleton {
+                            x: 0;
+                            y: 0;
+                            width: 100%;
+                            hero-height: root.hero-height;
+                            phase: root.skeleton-phase;
                         }
                     }
 
@@ -202,12 +350,6 @@ export component MainWindow inherits Window {
                         width: parent.width;
                         height: 76px;
                         background: transparent;
-                        TouchArea {
-                            width: 100%;
-                            height: 100%;
-                            clicked => { root.quick-search-open = false; }
-                        }
-
                         Rectangle {
                             x: 76px;
                             y: 16px;
@@ -232,17 +374,58 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    if (root.genres.length > 0): HorizontalLayout {
+                    if (root.genres.length > 0): Flickable {
                         width: parent.width;
                         height: 46px;
+                        interactive: true;
+                        Rectangle {
+                            x: 76px;
+                            width: max(parent.width - 100px, root.genres.length * 120px);
+                            height: 46px;
+                            background: transparent;
+                            HorizontalLayout {
+                                x: 0;
+                                y: 12px;
+                                width: parent.width;
+                                height: 32px;
+                                spacing: 8px;
+                                for genre in root.genres: GenreChip {
+                                    genre: genre;
+                                    selected: genre.id == root.selected-genre;
+                                    clicked(id) => { root.genre-selected(id); }
+                                }
+                            }
+                        }
+                    }
+
+                    if (root.content-loading): VerticalLayout {
+                        width: parent.width;
                         padding-left: 76px;
                         padding-right: 24px;
                         padding-top: 12px;
-                        spacing: 8px;
-                        for genre in root.genres: GenreChip {
-                            genre: genre;
-                            selected: genre.id == root.selected-genre;
-                            clicked(id) => { root.genre-selected(id); }
+                        padding-bottom: 24px;
+                        spacing: 20px;
+
+                        for row in 2: VerticalLayout {
+                            width: 100%;
+                            height: root.landscape-cards ? 178px : 296px;
+                            spacing: 10px;
+                            SkeletonBlock {
+                                width: 176px;
+                                height: 18px;
+                                corner-radius: 9px;
+                                phase: root.skeleton-phase;
+                            }
+                            HorizontalLayout {
+                                width: 100%;
+                                height: root.landscape-cards ? 140px : 264px;
+                                spacing: 10px;
+                                for index in 5: SkeletonMediaCard {
+                                    card-width: min(190px, (parent.width - 40px) / 5);
+                                    landscape: root.landscape-cards;
+                                    phase: root.skeleton-phase;
+                                }
+                            }
                         }
                     }
 
@@ -252,93 +435,121 @@ export component MainWindow inherits Window {
                         padding-right: 24px;
                         padding-bottom: 24px;
                         spacing: 24px;
+                        if (root.active-page == "Home" && root.continue-items.length > 0): ContinueHistoryRail {
+                            width: 100%;
+                            items: root.continue-items;
+                            skeleton-phase: root.skeleton-phase;
+                            play-requested(id) => { root.play-requested(id); }
+                        }
                         for shelf in root.shelves: MediaRail {
                             shelf: shelf;
+                            landscape-cards: root.landscape-cards;
+                            skeleton-phase: root.skeleton-phase;
                             info-requested(id) => { root.image-info-requested(id); }
                             add-requested(id) => { root.add-requested(id); }
                             play-requested(id) => { root.play-requested(id); }
                         }
                     }
 
-                    if (!root.has-featured && root.shelves.length == 0 && !root.has-status && root.active-page != "Settings"): VerticalLayout {
-                        width: parent.width;
-                        height: 200px;
-                        padding-top: 48px;
-                        padding-bottom: 48px;
-                        spacing: 8px;
-                        Text {
-                            width: parent.width;
-                            text: root.empty-title;
-                            color: Theme.textPrimary;
-                            font-size: 22px;
-                            horizontal-alignment: center;
+
+                    if (root.active-page == "Details"): VerticalLayout {
+                        x: 76px + max(0px, (parent.width - 76px - self.width) / 2);
+                        width: min(900px, max(0px, parent.width - 100px));
+                        padding-top: max(24px, min(72px, root.height * 0.12));
+                        spacing: max(8px, min(14px, root.width * 0.015));
+                        if (root.details-loading): SkeletonBlock {
+                            width: min(420px, parent.width * 0.72);
+                            height: 34px;
+                            corner-radius: 8px;
+                            phase: root.skeleton-phase;
                         }
-                        Text {
-                            width: parent.width;
-                            text: root.empty-description;
+                        if (root.details-loading): SkeletonBlock {
+                            width: min(240px, parent.width * 0.5);
+                            height: 14px;
+                            corner-radius: 7px;
+                            phase: root.skeleton-phase;
+                        }
+                        if (root.details-loading): SkeletonBlock {
+                            width: 100%;
+                            height: 96px;
+                            corner-radius: 8px;
+                            phase: root.skeleton-phase;
+                        }
+                        if (root.details-loading): SkeletonBlock {
+                            width: min(620px, parent.width * 0.8);
+                            height: 14px;
+                            corner-radius: 7px;
+                            phase: root.skeleton-phase;
+                        }
+                        if (!root.details-loading): Text {
+                            width: 100%;
+                            min-width: 0px;
+                            text: root.has-detail ? root.detail-title : "Choose a title";
+                            color: Theme.textPrimary;
+                            font-size: min(30px, max(20px, root.width * 0.035));
+                            font-weight: 700;
+                            max-lines: 3;
+                            wrap: word-wrap;
+                            overflow: elide;
+                        }
+                        if (!root.details-loading): Text {
+                            width: 100%;
+                            min-width: 0px;
+                            text: root.has-detail ? root.detail-metadata : "Select a title from a catalog to load its details.";
                             color: Theme.textSecondary;
+                            font-size: min(13px, max(11px, root.width * 0.016));
+                            max-lines: 2;
+                            wrap: word-wrap;
+                            overflow: elide;
+                        }
+                        if (!root.details-loading && root.has-detail && root.detail-genres != ""): Text {
+                            width: 100%;
+                            min-width: 0px;
+                            text: root.detail-genres;
+                            color: Theme.textPrimary;
                             font-size: 13px;
-                            horizontal-alignment: center;
+                            max-lines: 2;
+                            wrap: word-wrap;
+                            overflow: elide;
+                        }
+                        if (!root.details-loading && root.has-detail): Text {
+                            width: 100%;
+                            min-width: 0px;
+                            text: root.detail-overview;
+                            color: Theme.textSecondary;
+                            font-size: min(14px, max(12px, root.width * 0.017));
+                            wrap: word-wrap;
+                        }
+                        if (!root.details-loading && root.has-detail && root.detail-cast != ""): Text {
+                            width: 100%;
+                            min-width: 0px;
+                            text: "Cast  ·  " + root.detail-cast;
+                            color: Theme.textSecondary;
+                            font-size: min(13px, max(11px, root.width * 0.016));
                             wrap: word-wrap;
                         }
                     }
 
-                    if (root.active-page == "Settings"): VerticalLayout {
+                    if (root.active-page == "Settings"): SettingsPage {
                         width: parent.width;
-                        padding-left: 76px;
-                        padding-top: 72px;
-                        spacing: 16px;
-                        Text {
-                            text: "Settings";
-                            color: Theme.textPrimary;
-                            font-size: 24px;
+                        dark-mode: root.dark-mode;
+                        follows-system: root.follows-system;
+                        landscape-cards: root.landscape-cards;
+                        theme-mode-changed(dark) => {
+                            root.dark-mode = dark;
+                            root.follows-system = false;
+                            root.theme-mode-changed(dark);
+                            root.toast-message = dark ? "Dark appearance selected" : "Light appearance selected";
                         }
-                        Rectangle {
-                            width: 240px;
-                            height: 42px;
-                            border-radius: 8px;
-                            background: Theme.bgElevated;
-                            Text {
-                                x: 12px;
-                                width: parent.width - 24px;
-                                height: 100%;
-                                text: root.dark-mode ? "Switch to light mode" : "Switch to dark mode";
-                                color: Theme.textPrimary;
-                                font-size: 13px;
-                                vertical-alignment: center;
-                            }
-                            TouchArea {
-                                width: 100%;
-                                height: 100%;
-                                clicked => {
-                                    root.dark-mode = !root.dark-mode;
-                                    root.follows-system = false;
-                                    root.theme-mode-changed(root.dark-mode);
-                                }
-                            }
+                        follow-system-requested => {
+                            root.follows-system = true;
+                            root.follow-system-requested();
+                            root.toast-message = "Following system appearance";
                         }
-                        Rectangle {
-                            width: 240px;
-                            height: 42px;
-                            border-radius: 8px;
-                            background: Theme.bgElevated;
-                            Text {
-                                x: 12px;
-                                width: parent.width - 24px;
-                                height: 100%;
-                                text: root.follows-system ? "Following system appearance" : "Follow system appearance";
-                                color: Theme.textPrimary;
-                                font-size: 13px;
-                                vertical-alignment: center;
-                            }
-                            TouchArea {
-                                width: 100%;
-                                height: 100%;
-                                clicked => {
-                                    root.follows-system = true;
-                                    root.follow-system-requested();
-                                }
-                            }
+                        card-layout-changed(landscape) => {
+                            root.landscape-cards = landscape;
+                            root.card-layout-changed(landscape);
+                            root.toast-message = landscape ? "Landscape cards selected" : "Portrait cards selected";
                         }
                     }
                 }
@@ -356,7 +567,12 @@ export component MainWindow inherits Window {
                 y: 0;
                 height: parent.height;
                 active-tab: root.active-page;
-                navigation-requested(page) => { root.page-selected(page); }
+                navigation-requested(page) => {
+                    if (page != "Search") {
+                        root.search-return-page = page;
+                    }
+                    root.page-selected(page);
+                }
             }
         }
 
@@ -365,76 +581,95 @@ export component MainWindow inherits Window {
             y: 0;
             maximized: root.window-maximized;
             native-maximize-hovered: root.native-maximize-hovered;
-            search-requested => { root.quick-search-open = !root.quick-search-open; }
+            custom-titlebar: root.custom-titlebar;
+            show-search: false;
+            search-requested => {
+                if (root.active-page != "Search") {
+                    root.search-return-page = root.active-page;
+                    root.page-selected("Search");
+                }
+            }
             minimize-requested => { root.minimize-requested(); }
             maximize-requested => { root.maximize-requested(); }
             close-requested => { root.close-requested(); }
         }
 
-        if (root.quick-search-open): Rectangle {
-            x: 0;
-            y: 0;
-            width: 100%;
-            height: 100%;
-            background: #00000099;
-
-            Rectangle {
-                x: (parent.width - self.width) / 2;
-                y: 92px;
-                width: min(520px, parent.width - 40px);
-                height: 152px;
-                border-radius: 12px;
-                border-width: 1px;
-                border-color: Theme.borderSubtle;
-                background: Theme.bgSurface;
-
-                VerticalLayout {
-                    x: 20px;
-                    y: 18px;
-                    width: parent.width - 40px;
-                    height: parent.height - 36px;
-                    spacing: 12px;
-                    Text {
-                        text: "Search Cozi";
-                        color: Theme.textPrimary;
-                        font-size: 18px;
-                    }
-                    FocusScope {
-                        width: 100%;
-                        height: 42px;
-                        init => { search-input.focus(); }
-                        Rectangle {
-                            width: 100%;
-                            height: 100%;
-                            border-radius: 8px;
-                            background: Theme.bgCanvas;
-                        }
-                        Text {
-                            x: 13px;
-                            width: parent.width - 26px;
-                            height: 100%;
-                            text: search-input.text == "" ? "Search movies and series…" : "";
-                            color: Theme.textSecondary;
-                            font-size: 13px;
-                            vertical-alignment: center;
-                        }
-                        search-input := TextInput {
-                            x: 13px;
-                            width: parent.width - 26px;
-                            height: 100%;
-                            color: Theme.textPrimary;
-                            font-size: 13px;
-                            vertical-alignment: center;
-                        }
-                    }
-                    Text {
-                        text: "Press Ctrl K or click the search field to close";
-                        color: Theme.textSecondary;
-                        font-size: 11px;
-                    }
-                }
+        if (!root.content-loading && !root.has-featured && root.shelves.length == 0 && !root.has-status && root.active-page != "Settings" && root.active-page != "Details" && root.active-page != "Search"): EmptyState {
+            x: 60px;
+            y: root.heading-top + 56px + (root.genres.length > 0 ? 46px : 0px);
+            width: root.width - 60px;
+            height: root.height - self.y;
+            title: root.empty-title;
+            description: root.empty-description;
+            query: root.search-query;
+            search-requested(query) => {
+                root.search-query = query;
+                root.search-return-page = root.active-page;
+                root.search-requested(query);
+                root.page-selected("Search");
             }
+        }
 
+        Timer {
+            interval: 3200ms;
+            running: root.toast-message != "";
+            triggered => { root.toast-message = ""; }
+        }
+
+
+        if (root.active-page == "Search"): SearchPage {
+            x: 76px;
+            y: 60px;
+            width: root.width - 76px;
+            height: root.height - 60px;
+            query: root.search-query;
+            results: root.search-results;
+            popular-titles: root.popular-titles;
+            recently-viewed: root.recently-viewed;
+            loading: root.search-loading;
+            popular-loading: root.popular-loading;
+            skeleton-phase: root.skeleton-phase;
+            active-filter: root.search-filter;
+            search-requested(query) => { root.search-requested(query); }
+            filter-selected(filter) => { root.search-filter-selected(filter); }
+            clear-recent-requested => { root.clear-recent-searches(); }
+            close-requested => { root.page-selected(root.search-return-page); }
+            details-requested(id) => { root.details-requested(id); }
+            add-requested(id) => { root.add-requested(id); }
+            play-requested(id) => { root.play-requested(id); }
+        }
+
+        if (root.toast-message != ""): Rectangle {
+            x: max(76px, root.width - 372px);
+            y: root.height - 76px;
+            width: min(340px, root.width - 96px);
+            height: 52px;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: Theme.borderSubtle;
+            background: Theme.bgElevated;
+            drop-shadow-color: #00000080;
+            drop-shadow-blur: 16px;
+            Image {
+                x: 16px;
+                y: 17px;
+                width: 18px;
+                height: 18px;
+                source: @image-url("../../cozi-ui/assets/icons/info.svg");
+                colorize: Theme.luminous;
+            }
+            Text {
+                x: 46px;
+                y: 0;
+                width: parent.width - 62px;
+                height: 100%;
+                text: root.toast-message;
+                color: Theme.textPrimary;
+                font-size: 13px;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                overflow: elide;
+            }
         }
     }
 }

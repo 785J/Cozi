@@ -1,0 +1,46 @@
+import { SkeletonBlock } from "skeleton_block.slint";
+import { Theme } from "../../../cozi-theme/ui/theme.slint";
+
+export component SkeletonMediaCard inherits Rectangle {
+    in property <length> card-width: 160px;
+    in property <bool> landscape: false;
+    in property <float> phase: 0.4;
+
+    width: root.card-width;
+    height: root.landscape ? root.card-width * 9 / 16 : root.card-width * 1.5;
+    border-radius: 10px;
+    clip: true;
+    background: Theme.bgSurface;
+
+    SkeletonBlock {
+        width: 100%;
+        height: 100%;
+        corner-radius: 10px;
+        phase: root.phase;
+    }
+
+    Rectangle {
+        y: parent.height * 0.68;
+        width: 100%;
+        height: parent.height * 0.32;
+        background: @linear-gradient(180deg, #00000000 0%, #080808d9 100%);
+    }
+
+    SkeletonBlock {
+        x: 12px;
+        y: parent.height - (root.landscape ? 19px : 38px);
+        width: parent.width * 0.72;
+        height: 8px;
+        corner-radius: 4px;
+        phase: root.phase;
+    }
+
+    if (!root.landscape): SkeletonBlock {
+        x: 12px;
+        y: parent.height - 23px;
+        width: parent.width * 0.46;
+        height: 6px;
+        corner-radius: 3px;
+        phase: root.phase;
+    }
+}

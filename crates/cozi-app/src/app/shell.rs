@@ -4,25 +4,27 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cozi_core::{
-    Command, EngineConfig, Event, ImageKey, ImageKind, MediaKind, RequestId, Shelf, TitleDetails,
-    TitleId, TitleSummary,
+    Command, EngineConfig, Event, Genre, ImageKey, ImageKind, MediaKind, RequestId, Shelf,
+    TitleDetails, TitleId, TitleSummary,
 };
 use cozi_engine::{Engine, EngineHandle};
 use cozi_ui::bitmap_to_slint_image_sized;
 use slint::winit_030::WinitWindowAccessor;
 use slint::{Image, ModelRc, Timer, TimerMode, VecModel};
 
+use super::pages;
 use super::state::HomeState;
 
 slint::include_modules!();
 
-const RENDER_IMAGE_CACHE_CAP_BYTES: usize = 32 * 1024 * 1024;
+const RENDER_IMAGE_CACHE_CAP_BYTES: usize = 96 * 1024 * 1024;
 const ENGINE_BITMAP_CACHE_CAP_BYTES: u64 = 16 * 1024 * 1024;
 const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(75);
 const HERO_INTERVAL: Duration = Duration::from_secs(8);
 const HERO_RETRY_INTERVAL: Duration = Duration::from_secs(1);
 const HERO_RETRY_LIMIT: u8 = 5;
 const HERO_CROSSFADE_DURATION: Duration = Duration::from_millis(750);
+const HOME_PREVIEW_ITEM_LIMIT: usize = 24;
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     slint::BackendSelector::new()
@@ -33,7 +35,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     1280.0, 800.0,
                 ))
                 .with_resizable(true)
-                .with_maximized(true)
                 .with_min_inner_size(slint::winit_030::winit::dpi::LogicalSize::new(720.0, 480.0))
         })
         .select()?;
@@ -49,7 +50,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
     })?;
-    ui.set_window_maximized(true);
+    ui.set_custom_titlebar(cfg!(target_os = "windows"));
     let mut engine_config = EngineConfig::default();
     engine_config.bitmap_ram_cap_bytes = ENGINE_BITMAP_CACHE_CAP_BYTES;
     let engine = Engine::spawn(engine_config)?;
@@ -113,7 +114,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     ui.show()?;
-    ui.window().set_maximized(true);
     update_system_appearance(&ui, &controller);
     let event_loop_result = slint::run_event_loop();
 
@@ -140,6 +140,14 @@ fn connect_callbacks(ui: &MainWindow, controller: &Rc<std::cell::RefCell<AppStat
         };
         let mut controller = controller_for_page.borrow_mut();
         controller.active_page = page.to_string();
+        if page.to_string() == "Anime" {
+            controller.request_anime_genres();
+            if controller.anime_shelves.is_empty() {
+                controller.request_anime_catalog(None);
+            }
+        } else if let Some(kind) = controller.kind_for_page() {
+            controller.request_genres(kind);
+        }
         controller.sync(&ui);
     });
 
@@ -151,6 +159,39 @@ fn connect_callbacks(ui: &MainWindow, controller: &Rc<std::cell::RefCell<AppStat
         };
         let mut controller = controller_for_genre.borrow_mut();
         controller.select_genre(&genre);
+        controller.sync(&ui);
+    });
+
+    let controller_for_search = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_search_requested(move |query| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_search.borrow_mut();
+        controller.request_search(query.to_string());
+        controller.sync(&ui);
+    });
+
+    let controller_for_search_filter = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_search_filter_selected(move |filter| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_search_filter.borrow_mut();
+        controller.search_filter = filter.to_string();
+        controller.sync(&ui);
+    });
+
+    let controller_for_clear_recent = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_clear_recent_searches(move || {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_clear_recent.borrow_mut();
+        controller.recently_viewed.clear();
         controller.sync(&ui);
     });
 
@@ -166,21 +207,56 @@ fn connect_callbacks(ui: &MainWindow, controller: &Rc<std::cell::RefCell<AppStat
     });
 
     let controller_for_details = Rc::clone(controller);
-    ui.on_details_requested(move |id| match id.parse::<i64>() {
-        Ok(id) => controller_for_details
-            .borrow_mut()
-            .request_details(TitleId(id)),
-        Err(error) => tracing::warn!(%error, id = %id, "invalid title ID from details button"),
+    let weak = ui.as_weak();
+    ui.on_details_requested(move |id| {
+        let Ok(id) = id.parse::<i64>() else {
+            tracing::warn!(id = %id, "invalid title ID from details button");
+            return;
+        };
+        let mut controller = controller_for_details.borrow_mut();
+        controller.open_details(TitleId(id));
+        if let Some(ui) = weak.upgrade() {
+            controller.sync(&ui);
+        }
     });
 
-    ui.on_image_info_requested(|id| {
-        tracing::debug!(%id, "title info requested");
+    let controller_for_info = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_image_info_requested(move |id| {
+        let Ok(id) = id.parse::<i64>() else {
+            tracing::warn!(id = %id, "invalid title ID from info action");
+            return;
+        };
+        let mut controller = controller_for_info.borrow_mut();
+        controller.open_details(TitleId(id));
+        if let Some(ui) = weak.upgrade() {
+            controller.sync(&ui);
+        }
     });
-    ui.on_add_requested(|id| {
-        tracing::debug!(%id, "add-to-list requested");
+    let weak = ui.as_weak();
+    ui.on_add_requested(move |id| {
+        tracing::debug!(%id, "watchlist action requested");
+        if let Some(ui) = weak.upgrade() {
+            ui.set_toast_message("Watchlist actions are not connected yet".into());
+        }
     });
-    ui.on_play_requested(|id| {
-        tracing::debug!(%id, "play requested");
+    let weak = ui.as_weak();
+    ui.on_play_requested(move |id| {
+        tracing::debug!(%id, "playback action requested");
+        if let Some(ui) = weak.upgrade() {
+            ui.set_toast_message("Playback is not connected yet".into());
+        }
+    });
+
+    let controller_for_card_layout = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_card_layout_changed(move |landscape| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_card_layout.borrow_mut();
+        controller.landscape_cards = landscape;
+        controller.sync(&ui);
     });
 
     let controller_for_theme = Rc::clone(controller);
@@ -676,19 +752,37 @@ mod native_shell {
 
 struct AppState {
     home: HomeState,
+    home_request: Option<RequestId>,
     active_page: String,
     images: ImageCache,
     requested_images: HashSet<ImageKey>,
     title_details: HashMap<TitleId, Arc<TitleDetails>>,
+    selected_detail: Option<TitleId>,
     requested_details: HashSet<TitleId>,
+    requested_rating_details: HashSet<TitleId>,
+    detail_requests: HashMap<RequestId, (TitleId, bool)>,
     next_request_id: u64,
     hero_index: usize,
     previous_hero_backdrop: Option<Image>,
     transition_title: Option<TitleId>,
     hero_transition_until: Option<Instant>,
     genre_filter: Option<(MediaKind, u32, RequestId, Option<Arc<Shelf>>)>,
+    genre_catalogs: HashMap<MediaKind, Arc<[Genre]>>,
+    genre_requests: HashMap<RequestId, MediaKind>,
+    anime_genres: Option<Arc<[String]>>,
+    anime_genres_request: Option<RequestId>,
+    anime_catalog_request: Option<RequestId>,
+    anime_genre_filter: Option<String>,
+    anime_shelves: Vec<Shelf>,
+    search_query: String,
+    search_results: Vec<TitleSummary>,
+    search_request: Option<RequestId>,
+    search_loading: bool,
+    search_filter: String,
+    recently_viewed: Vec<TitleSummary>,
     follows_system: bool,
     system_dark: bool,
+    landscape_cards: bool,
     hero_retries: u8,
     next_hero_at: Instant,
     engine: Option<Engine>,
@@ -699,19 +793,37 @@ impl AppState {
     fn new(engine: Engine, handle: EngineHandle) -> Self {
         Self {
             home: HomeState::default(),
-            active_page: "Movies".to_string(),
+            home_request: None,
+            active_page: "Home".to_string(),
             images: ImageCache::default(),
             requested_images: HashSet::new(),
             title_details: HashMap::new(),
+            selected_detail: None,
             requested_details: HashSet::new(),
+            requested_rating_details: HashSet::new(),
+            detail_requests: HashMap::new(),
             next_request_id: 2,
             hero_index: 0,
             previous_hero_backdrop: None,
             transition_title: None,
             hero_transition_until: None,
             genre_filter: None,
+            genre_catalogs: HashMap::new(),
+            genre_requests: HashMap::new(),
+            anime_genres: None,
+            anime_genres_request: None,
+            anime_catalog_request: None,
+            anime_genre_filter: None,
+            anime_shelves: Vec::new(),
+            search_query: String::new(),
+            search_results: Vec::new(),
+            search_request: None,
+            search_loading: false,
+            search_filter: "All".to_string(),
+            recently_viewed: Vec::new(),
             follows_system: true,
             system_dark: true,
+            landscape_cards: false,
             hero_retries: 0,
             next_hero_at: Instant::now() + HERO_INTERVAL,
             engine: Some(engine),
@@ -720,6 +832,34 @@ impl AppState {
     }
 
     fn apply_event(&mut self, event: Event) -> bool {
+        if let Event::Home { request_id, .. } = &event
+            && self.home_request == Some(*request_id)
+        {
+            self.home_request = None;
+        }
+        if let Event::Error { request_id, .. } = &event {
+            if self.home_request == Some(*request_id) {
+                self.home_request = None;
+            }
+            if let Some((title_id, include_external_ratings)) =
+                self.detail_requests.remove(request_id)
+            {
+                self.requested_details.remove(&title_id);
+                if include_external_ratings {
+                    self.requested_rating_details.remove(&title_id);
+                }
+            }
+            self.genre_requests.remove(request_id);
+            if self.anime_genres_request == Some(*request_id) {
+                self.anime_genres_request = None;
+            }
+            if self.anime_catalog_request == Some(*request_id) {
+                self.anime_catalog_request = None;
+            }
+            if self.search_request == Some(*request_id) {
+                self.search_loading = false;
+            }
+        }
         if let Event::Error { request_id, .. } = &event
             && self
                 .genre_filter
@@ -738,7 +878,46 @@ impl AppState {
                 }
                 false
             }
-            Event::Details { details, .. } => {
+            Event::GenresLoaded {
+                request_id,
+                kind,
+                genres,
+            } => {
+                self.genre_requests.remove(&request_id);
+                self.genre_catalogs.insert(kind, genres);
+                true
+            }
+            Event::AnimeGenresLoaded { request_id, genres } => {
+                if self.anime_genres_request == Some(request_id) {
+                    self.anime_genres_request = None;
+                    self.anime_genres = Some(genres);
+                    return true;
+                }
+                false
+            }
+            Event::AnimeCatalogLoaded {
+                request_id,
+                genre,
+                shelves,
+            } => {
+                if self.anime_catalog_request == Some(request_id) {
+                    self.anime_catalog_request = None;
+                    self.anime_genre_filter = genre;
+                    self.anime_shelves = shelves.to_vec();
+                    return true;
+                }
+                false
+            }
+            Event::Details {
+                request_id,
+                details,
+                ..
+            } => {
+                self.detail_requests.remove(&request_id);
+                self.requested_details.remove(&details.summary.id);
+                if !details.external_ratings.is_empty() {
+                    self.requested_rating_details.remove(&details.summary.id);
+                }
                 if let Some(key) = logo_image_key(&details) {
                     self.request_image(key);
                 }
@@ -749,6 +928,7 @@ impl AppState {
                 self.requested_images.remove(&key);
                 let target_size = match key.kind {
                     ImageKind::Poster => Some((400, 600)),
+                    ImageKind::Backdrop if key.size_bucket == "original" => None,
                     ImageKind::Backdrop => Some((1280, 720)),
                     ImageKind::Logo => Some((1000, 500)),
                     ImageKind::Profile | ImageKind::Still => None,
@@ -771,43 +951,103 @@ impl AppState {
             Event::ImageFailed { key, error } => {
                 self.requested_images.remove(&key);
                 tracing::debug!(%error, ?key, "image request failed");
-                false
+                true
+            }
+            Event::SearchResults {
+                request_id,
+                hits,
+                source: _,
+            } => {
+                if self.search_request == Some(request_id) {
+                    self.search_results = hits.to_vec();
+                    self.search_loading = false;
+                    true
+                } else {
+                    false
+                }
             }
             event @ Event::Home { .. } | event @ Event::Error { .. } => {
                 self.home.apply(event);
                 true
             }
-            Event::SearchResults { .. }
-            | Event::HostHealthChanged { .. }
-            | Event::Diagnostics { .. } => false,
+            Event::HostHealthChanged { .. } | Event::Diagnostics { .. } => false,
         }
     }
 
     fn sync(&mut self, ui: &MainWindow) {
         let shelves = self.shelves_for_page();
+        let genre_loading = self
+            .genre_filter
+            .as_ref()
+            .is_some_and(|(kind, _, _, result)| {
+                self.kind_for_page() == Some(*kind) && result.is_none()
+            });
+        let catalog_page = self.active_page == "Home"
+            || self.kind_for_page().is_some()
+            || self.active_page == "Trending";
+        let content_loading = shelves.is_empty()
+            && ((self.active_page == "Anime" && self.anime_catalog_request.is_some())
+                || genre_loading
+                || (catalog_page && self.home_request.is_some()));
+        ui.set_content_loading(content_loading);
         let slides = shelves
             .first()
             .map(|shelf| shelf.items.iter().take(10).collect::<Vec<_>>())
             .unwrap_or_default();
         let active_index = self.hero_index.checked_rem(slides.len()).unwrap_or(0);
+        let preview_source: &[Shelf] = if self.active_page != "Home" {
+            &[]
+        } else if self
+            .home
+            .shelves
+            .iter()
+            .any(|shelf| shelf.key.0.contains("trending"))
+        {
+            self.home.shelves.as_ref()
+        } else {
+            shelves.as_slice()
+        };
+        let mut preview_ids = HashSet::new();
+        let preview_items = preview_source
+            .iter()
+            .flat_map(|shelf| shelf.items.iter())
+            .filter(|item| preview_ids.insert(item.id))
+            .take(HOME_PREVIEW_ITEM_LIMIT)
+            .cloned()
+            .collect::<Vec<_>>();
 
         for shelf in &shelves {
             for item in shelf.items.iter().take(10) {
                 if let Some(key) = image_key(item, ImageKind::Poster, "w342") {
                     self.request_image(key);
                 }
+                if self.landscape_cards
+                    && let Some(key) = image_key(item, ImageKind::Backdrop, "w780")
+                {
+                    self.request_image(key);
+                }
+            }
+        }
+        for item in slides.iter().take(5) {
+            if let Some(key) = image_key(item, ImageKind::Backdrop, "w780") {
+                self.request_image(key);
+            }
+        }
+        for item in &preview_items {
+            if let Some(key) = image_key(item, ImageKind::Backdrop, "w500") {
+                self.request_image(key);
             }
         }
 
         if !slides.is_empty() {
             for index in [active_index, (active_index + 1) % slides.len()] {
-                if let Some(key) = image_key(slides[index], ImageKind::Backdrop, "w1280") {
+                if let Some(key) = image_key(slides[index], ImageKind::Backdrop, "original") {
                     self.request_image(key);
                 }
-                self.request_details(slides[index].id);
+                self.request_details(slides[index].id, false);
             }
         }
-        self.retain_active_hero_images(&slides, active_index);
+        self.retain_active_hero_images(&slides, active_index, &preview_items);
 
         let shelf_models = shelves
             .iter()
@@ -827,12 +1067,101 @@ impl AppState {
             .collect::<Vec<_>>();
         ui.set_shelves(ModelRc::new(VecModel::from(shelf_models)));
 
+        let search_items = self
+            .search_results
+            .iter()
+            .filter(|item| match self.search_filter.as_str() {
+                "Films" => item.kind == MediaKind::Movie,
+                "Series" => item.kind == MediaKind::Series,
+                _ => true,
+            })
+            .take(20)
+            .cloned()
+            .collect::<Vec<_>>();
+        let popular_items = self
+            .home
+            .shelves
+            .iter()
+            .find(|shelf| shelf.key.0.contains("trending"))
+            .map(|shelf| shelf.items.iter().take(8).cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
+        let recent_items = self.recently_viewed.clone();
+        for item in search_items
+            .iter()
+            .chain(popular_items.iter())
+            .chain(recent_items.iter())
+        {
+            if let Some(key) = image_key(item, ImageKind::Poster, "w342") {
+                self.request_image(key);
+            }
+        }
+        let to_search_model = |controller: &mut Self, item: &TitleSummary| {
+            let mut model = controller.media_model(item, false);
+            model.landscape = false;
+            model
+        };
+        ui.set_search_results(ModelRc::new(VecModel::from(
+            search_items
+                .iter()
+                .map(|item| to_search_model(self, item))
+                .collect::<Vec<_>>(),
+        )));
+        ui.set_popular_titles(ModelRc::new(VecModel::from(
+            popular_items
+                .iter()
+                .map(|item| to_search_model(self, item))
+                .collect::<Vec<_>>(),
+        )));
+        ui.set_popular_loading(self.home_request.is_some() && popular_items.is_empty());
+        ui.set_recently_viewed(ModelRc::new(VecModel::from(
+            recent_items
+                .iter()
+                .map(|item| to_search_model(self, item))
+                .collect::<Vec<_>>(),
+        )));
+        ui.set_search_query(self.search_query.clone().into());
+        ui.set_search_loading(self.search_loading);
+        ui.set_search_filter(self.search_filter.clone().into());
+
+        let continue_items = preview_items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                let image_key = image_key(item, ImageKind::Backdrop, "w500");
+                let image_loading = image_key
+                    .as_ref()
+                    .is_some_and(|key| self.requested_images.contains(key));
+                let image = image_key
+                    .and_then(|key| self.images.get(&key))
+                    .unwrap_or_default();
+                let logo = self
+                    .title_details
+                    .get(&item.id)
+                    .and_then(|details| logo_image_key(details.as_ref()))
+                    .and_then(|key| self.images.get(&key));
+                let minutes_left = 94 - (index % 5) * 11;
+
+                ContinueSummary {
+                    id: item.id.0.to_string().into(),
+                    title: item.title.clone().into(),
+                    has_logo: logo.is_some(),
+                    logo: logo.unwrap_or_default(),
+                    subtitle: format!("{minutes_left} min left").into(),
+                    image,
+                    progress: 0.35 + (index % 5) as f32 * 0.1,
+                    has_progress: true,
+                    image_loading,
+                }
+            })
+            .collect::<Vec<_>>();
+        ui.set_continue_items(ModelRc::new(VecModel::from(continue_items)));
+
         let featured = slides.get(active_index).copied();
         ui.set_has_featured(featured.is_some());
         if let Some(item) = featured {
             ui.set_featured_item(self.media_model(item, true));
-            let backdrop =
-                image_key(item, ImageKind::Backdrop, "w1280").and_then(|key| self.images.get(&key));
+            let backdrop = image_key(item, ImageKind::Backdrop, "original")
+                .and_then(|key| self.images.get(&key));
             ui.set_has_hero_backdrop(backdrop.is_some());
             ui.set_hero_backdrop(backdrop.unwrap_or_default());
             let logo = self
@@ -867,104 +1196,113 @@ impl AppState {
                 .collect::<Vec<_>>(),
         )));
 
-        self.sync_page_properties(ui, !slides.is_empty());
+        self.sync_page_properties(ui, !slides.is_empty() || (catalog_page && content_loading));
+        let selected_details = self
+            .selected_detail
+            .and_then(|id| self.title_details.get(&id));
+        let selected_anime = self.selected_detail.and_then(|id| self.anime_summary(id));
+        ui.set_has_detail(selected_details.is_some() || selected_anime.is_some());
+        ui.set_details_loading(self.selected_detail.is_some_and(|id| {
+            self.detail_requests
+                .values()
+                .any(|(requested, _)| *requested == id)
+        }));
+        ui.set_detail_title(
+            selected_details
+                .map(|details| details.summary.title.clone())
+                .or_else(|| selected_anime.map(|item| item.title.clone()))
+                .unwrap_or_default()
+                .into(),
+        );
+        ui.set_detail_metadata(
+            selected_details
+                .map(|details| detail_metadata(details.as_ref()))
+                .or_else(|| {
+                    selected_anime.map(|item| {
+                        item.year
+                            .map(|year| format!("{year}  ·  Anime"))
+                            .unwrap_or_else(|| "Anime".to_string())
+                    })
+                })
+                .unwrap_or_default()
+                .into(),
+        );
+        ui.set_detail_genres(
+            selected_details
+                .map(|details| details.genres.join("  ·  "))
+                .unwrap_or_default()
+                .into(),
+        );
+        ui.set_detail_overview(
+            selected_details
+                .map(|details| details.summary.overview.clone())
+                .or_else(|| selected_anime.map(|item| item.overview.clone()))
+                .unwrap_or_default()
+                .into(),
+        );
+        ui.set_detail_cast(
+            selected_details
+                .map(|details| {
+                    details
+                        .credits
+                        .iter()
+                        .take(8)
+                        .map(|credit| credit.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join("  ·  ")
+                })
+                .unwrap_or_default()
+                .into(),
+        );
         ui.set_status_text(self.home.status.clone().unwrap_or_default().into());
         ui.set_has_status(self.home.status.is_some());
-        ui.set_selected_genre(
+        let selected_genre = if self.active_page == "Anime" {
+            self.anime_genre_filter.clone().unwrap_or_default()
+        } else {
             self.genre_filter
                 .as_ref()
                 .filter(|(kind, _, _, _)| self.kind_for_page() == Some(*kind))
                 .map(|(_, id, _, _)| id.to_string())
                 .unwrap_or_default()
-                .into(),
-        );
+        };
+        ui.set_selected_genre(selected_genre.into());
         ui.set_genres(ModelRc::new(VecModel::from(self.genre_options())));
         ui.set_dark_mode(self.system_dark);
         ui.set_follows_system(self.follows_system);
+        ui.set_landscape_cards(self.landscape_cards);
         ui.set_active_page(self.active_page.clone().into());
     }
 
     fn sync_page_properties(&self, ui: &MainWindow, has_featured: bool) {
-        let (title, description, empty_title, empty_description) = match self.active_page.as_str() {
-            "Movies" => (
-                "Movies",
-                "Discover films from your Cozi catalog.",
-                "No movies yet",
-                "Movies will show here when they are available in your catalog.",
-            ),
-            "TV" => (
-                "TV Series",
-                "Explore series from your catalog.",
-                "Nothing here yet",
-                "This section will fill in as matching titles become available.",
-            ),
-            "Trending" => (
-                "Trending",
-                "Popular titles people are watching now.",
-                "Nothing here yet",
-                "This section will fill in as matching titles become available.",
-            ),
-            "Anime" => (
-                "Anime",
-                "Anime titles from connected providers.",
-                "Nothing here yet",
-                "This section will fill in as matching titles become available.",
-            ),
-            "Live" => (
-                "Live",
-                "Live streams will appear when a live provider is connected.",
-                "Nothing here yet",
-                "This section will fill in as matching titles become available.",
-            ),
-            "Sport" => (
-                "Sport",
-                "Sports events will appear when a sports provider is connected.",
-                "Nothing here yet",
-                "This section will fill in as matching titles become available.",
-            ),
-            "Favorites" => (
-                "Favorites",
-                "Your favorite titles will appear here.",
-                "Nothing here yet",
-                "This section will fill in as matching titles become available.",
-            ),
-            "News" => (
-                "News",
-                "News will appear when a news provider is connected.",
-                "Nothing here yet",
-                "This section will fill in as matching titles become available.",
-            ),
-            "Settings" => ("", "", "", ""),
-            _ => (
-                "",
-                "",
-                "Loading your home",
-                "Your personalized shelves will appear here.",
-            ),
-        };
-        let page_heading = if self.active_page == "Settings" {
-            ""
-        } else {
-            title
-        };
-        ui.set_page_title(page_heading.into());
-        ui.set_page_description(description.into());
-        ui.set_empty_title(empty_title.into());
-        ui.set_empty_description(empty_description.into());
-        ui.set_heading_top(if has_featured { 28.0_f32 } else { 72.0_f32 }.into());
+        let spec = pages::spec(&self.active_page);
+        ui.set_page_title(spec.title.into());
+        ui.set_page_description(spec.description.into());
+        ui.set_empty_title(spec.empty_title.into());
+        ui.set_empty_description(spec.empty_description.into());
+        ui.set_heading_top(if has_featured { 12.0_f32 } else { 72.0_f32 }.into());
     }
 
     fn media_model(&mut self, item: &TitleSummary, featured: bool) -> MediaSummary {
-        let poster = if featured {
-            None
+        let poster_key = (!featured)
+            .then(|| image_key(item, ImageKind::Poster, "w342"))
+            .flatten();
+        let poster = poster_key.as_ref().and_then(|key| self.images.get(key));
+        let poster_loading = poster.is_none()
+            && poster_key
+                .as_ref()
+                .is_some_and(|key| self.requested_images.contains(key));
+        let backdrop_key = if featured {
+            image_key(item, ImageKind::Backdrop, "original")
+        } else if self.landscape_cards {
+            image_key(item, ImageKind::Backdrop, "w780")
         } else {
-            image_key(item, ImageKind::Poster, "w342").and_then(|key| self.images.get(&key))
-        };
-        let backdrop = if featured {
-            image_key(item, ImageKind::Backdrop, "w1280").and_then(|key| self.images.get(&key))
-        } else {
             None
         };
+        let backdrop = backdrop_key.as_ref().and_then(|key| self.images.get(key));
+        let backdrop_loading = backdrop.is_none()
+            && backdrop_key
+                .as_ref()
+                .is_some_and(|key| self.requested_images.contains(key));
         let details = self.title_details.get(&item.id);
         let logo = if featured {
             details
@@ -973,18 +1311,33 @@ impl AppState {
         } else {
             None
         };
-        let kind_label = match item.kind {
-            MediaKind::Series => "Series",
+        let kind_label = match (item.primary_provider, item.kind) {
+            (cozi_core::ProviderId::AniList, _) => "Anime",
+            (_, MediaKind::Series) => "Series",
             _ => "Movie",
         };
         let subtitle = match item.year {
             Some(year) => format!("{year}  ·  {kind_label}"),
             None => kind_label.to_string(),
         };
-        let metadata = hero_metadata(item, details.map(Arc::as_ref));
-        let overview = hero_overview(item, details.map(Arc::as_ref));
+        let details_ref = details.map(Arc::as_ref);
+        let metadata = hero_metadata(item, details_ref);
+        let rating = item
+            .vote_average
+            .filter(|rating| rating.is_finite() && *rating > 0.0)
+            .map(|rating| format!("{rating:.1}"));
+        let tmdb_rating = (item.primary_provider == cozi_core::ProviderId::Tmdb)
+            .then(|| rating.clone())
+            .flatten();
+        let anilist_rating = (item.primary_provider == cozi_core::ProviderId::AniList)
+            .then(|| rating.clone())
+            .flatten();
+        let imdb_rating = external_rating(details_ref, "imdb");
+        let rt_rating = external_rating(details_ref, "rotten tomatoes");
+        let overview = hero_overview(item, details_ref);
 
         let has_poster = poster.is_some();
+        let has_backdrop = backdrop.is_some();
         let has_logo = logo.is_some();
         MediaSummary {
             id: item.id.0.to_string().into(),
@@ -993,16 +1346,31 @@ impl AppState {
             kind_label: kind_label.to_uppercase().into(),
             initials: item.title.chars().take(2).collect::<String>().into(),
             has_poster,
+            has_backdrop,
+            poster_loading,
+            backdrop_loading,
+            landscape: self.landscape_cards && !featured,
             poster: poster.unwrap_or_default(),
             backdrop: backdrop.unwrap_or_default(),
             logo: logo.unwrap_or_default(),
             has_logo,
             metadata: metadata.into(),
+            has_tmdb_rating: tmdb_rating.is_some(),
+            tmdb_rating: tmdb_rating.unwrap_or_default().into(),
+            has_anilist_rating: anilist_rating.is_some(),
+            anilist_rating: anilist_rating.unwrap_or_default().into(),
+            has_imdb_rating: imdb_rating.is_some(),
+            imdb_rating: imdb_rating.unwrap_or_default().into(),
+            has_rt_rating: rt_rating.is_some(),
+            rt_rating: rt_rating.unwrap_or_default().into(),
             overview: overview.into(),
         }
     }
 
     fn shelves_for_page(&self) -> Vec<Shelf> {
+        if self.active_page == "Anime" {
+            return pages::shelves("Anime", &self.anime_shelves);
+        }
         if let Some((kind, _, _, result)) = self
             .genre_filter
             .as_ref()
@@ -1012,60 +1380,100 @@ impl AppState {
             return result.iter().map(|shelf| shelf.as_ref().clone()).collect();
         }
 
-        self.home
-            .shelves
-            .iter()
-            .filter_map(|shelf| match self.active_page.as_str() {
-                "Movies" => filter_shelf(shelf, MediaKind::Movie),
-                "TV" => filter_shelf(shelf, MediaKind::Series),
-                "Trending" if shelf.key.0.contains("trending") => Some(shelf.clone()),
-                "Anime" | "Live" | "Sport" | "Favorites" | "News" | "Settings" => None,
-                _ => Some(shelf.clone()),
-            })
-            .collect()
+        pages::shelves(&self.active_page, &self.home.shelves)
+    }
+
+    fn request_genres(&mut self, kind: MediaKind) {
+        if self.genre_catalogs.contains_key(&kind)
+            || self
+                .genre_requests
+                .values()
+                .any(|requested| *requested == kind)
+        {
+            return;
+        }
+        let request_id = self.next_request_id();
+        self.genre_requests.insert(request_id, kind);
+        if let Err(error) = self.handle.send(Command::LoadGenres { request_id, kind }) {
+            self.genre_requests.remove(&request_id);
+            tracing::warn!(%error, ?kind, "could not request provider genres");
+        }
     }
 
     fn genre_options(&self) -> Vec<GenreOption> {
-        let genres: &[(&str, u32)] = match self.active_page.as_str() {
-            "Movies" => &[
-                ("Action", 28),
-                ("Comedy", 35),
-                ("Drama", 18),
-                ("Horror", 27),
-                ("Mystery", 9648),
-                ("Sci-Fi", 878),
-            ],
-            "TV" => &[
-                ("Action & Adventure", 10759),
-                ("Comedy", 35),
-                ("Drama", 18),
-                ("Mystery", 9648),
-                ("Sci-Fi & Fantasy", 10765),
-            ],
-            _ => return Vec::new(),
-        };
         let mut options = vec![GenreOption {
             id: "all".into(),
             label: "All".into(),
             width: 50.0_f32.into(),
         }];
-        options.extend(genres.iter().map(|(label, id)| GenreOption {
-            id: id.to_string().into(),
-            label: (*label).into(),
-            width: (label.chars().count() as f32 * 7.0 + 24.0).max(50.0).into(),
-        }));
+        if self.active_page == "Anime" {
+            options.extend(
+                self.anime_genres
+                    .as_deref()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|genre| GenreOption {
+                        id: genre.clone().into(),
+                        label: genre.clone().into(),
+                        width: (genre.chars().count() as f32 * 7.0 + 24.0).max(50.0).into(),
+                    }),
+            );
+            return options;
+        }
+        let Some(kind) = self.kind_for_page() else {
+            return Vec::new();
+        };
+        options.extend(
+            self.genre_catalogs
+                .get(&kind)
+                .into_iter()
+                .flat_map(|genres| genres.iter())
+                .map(|genre| GenreOption {
+                    id: genre.id.to_string().into(),
+                    label: genre.name.clone().into(),
+                    width: (genre.name.chars().count() as f32 * 7.0 + 24.0)
+                        .max(50.0)
+                        .into(),
+                }),
+        );
         options
     }
 
     fn kind_for_page(&self) -> Option<MediaKind> {
-        match self.active_page.as_str() {
-            "Movies" => Some(MediaKind::Movie),
-            "TV" => Some(MediaKind::Series),
-            _ => None,
+        pages::media_kind(&self.active_page)
+    }
+
+    fn request_anime_genres(&mut self) {
+        if self.anime_genres.is_some() || self.anime_genres_request.is_some() {
+            return;
+        }
+        let request_id = self.next_request_id();
+        self.anime_genres_request = Some(request_id);
+        if let Err(error) = self.handle.send(Command::LoadAnimeGenres { request_id }) {
+            self.anime_genres_request = None;
+            tracing::warn!(%error, "could not request AniList genres");
+        }
+    }
+
+    fn request_anime_catalog(&mut self, genre: Option<String>) {
+        let request_id = self.next_request_id();
+        self.anime_catalog_request = Some(request_id);
+        if let Err(error) = self
+            .handle
+            .send(Command::LoadAnimeCatalog { request_id, genre })
+        {
+            self.anime_catalog_request = None;
+            tracing::warn!(%error, "could not request AniList catalog");
         }
     }
 
     fn select_genre(&mut self, genre: &str) {
+        if self.active_page == "Anime" {
+            let genre = (genre != "all").then(|| genre.to_string());
+            self.anime_genre_filter = genre.clone();
+            self.request_anime_catalog(genre);
+            return;
+        }
         let Some(kind) = self.kind_for_page() else {
             self.genre_filter = None;
             return;
@@ -1090,26 +1498,96 @@ impl AppState {
         }
     }
 
-    fn request_details(&mut self, title_id: TitleId) {
-        if title_id.0 <= 0
-            || self.title_details.contains_key(&title_id)
+    fn open_details(&mut self, title_id: TitleId) {
+        self.selected_detail = Some(title_id);
+        if let Some(summary) = self.find_title_summary(title_id).cloned() {
+            self.recently_viewed.retain(|item| item.id != title_id);
+            self.recently_viewed.insert(0, summary);
+            self.recently_viewed.truncate(12);
+        }
+        self.active_page = "Details".to_string();
+        self.request_details(title_id, true);
+    }
+
+    fn find_title_summary(&self, title_id: TitleId) -> Option<&TitleSummary> {
+        self.search_results
+            .iter()
+            .find(|item| item.id == title_id)
+            .or_else(|| {
+                self.anime_shelves
+                    .iter()
+                    .flat_map(|shelf| shelf.items.iter())
+                    .find(|item| item.id == title_id)
+            })
+            .or_else(|| {
+                self.home
+                    .shelves
+                    .iter()
+                    .flat_map(|shelf| shelf.items.iter())
+                    .find(|item| item.id == title_id)
+            })
+    }
+
+    fn anime_summary(&self, title_id: TitleId) -> Option<&TitleSummary> {
+        self.anime_shelves
+            .iter()
+            .flat_map(|shelf| shelf.items.iter())
+            .find(|item| item.id == title_id)
+    }
+
+    fn request_details(&mut self, title_id: TitleId, include_external_ratings: bool) {
+        if title_id.0 <= 0 {
+            return;
+        }
+        if include_external_ratings {
+            let already_has_ratings = self
+                .title_details
+                .get(&title_id)
+                .is_some_and(|details| !details.external_ratings.is_empty());
+            if already_has_ratings || !self.requested_rating_details.insert(title_id) {
+                return;
+            }
+        } else if self.title_details.contains_key(&title_id)
             || !self.requested_details.insert(title_id)
         {
             return;
         }
+
         let request_id = self.next_request_id();
+        self.detail_requests
+            .insert(request_id, (title_id, include_external_ratings));
         if let Err(error) = self.handle.send(Command::LoadDetails {
             request_id,
             title_id,
+            include_external_ratings,
         }) {
+            self.detail_requests.remove(&request_id);
             self.requested_details.remove(&title_id);
+            self.requested_rating_details.remove(&title_id);
             tracing::warn!(%error, "could not send title details request");
+        }
+    }
+
+    fn request_search(&mut self, query: String) {
+        if query == self.search_query {
+            return;
+        }
+        self.search_query = query.clone();
+        self.search_results.clear();
+        self.search_loading = query.trim().len() >= 2;
+        let request_id = self.next_request_id();
+        self.search_request = Some(request_id);
+        if let Err(error) = self.handle.send(Command::Search { request_id, query }) {
+            self.search_loading = false;
+            tracing::warn!(%error, "could not send search request");
         }
     }
 
     fn refresh_home(&mut self) {
         let request_id = self.next_request_id();
+        self.home_request = Some(request_id);
         if let Err(error) = self.handle.send(Command::LoadHome { request_id }) {
+            self.home_request = None;
             tracing::warn!(%error, "could not send home refresh request");
         }
     }
@@ -1138,7 +1616,7 @@ impl AppState {
         }
         let current = self.hero_index % slides.len();
         let next = (current + 1) % slides.len();
-        let next_key = image_key(slides[next], ImageKind::Backdrop, "w1280");
+        let next_key = image_key(slides[next], ImageKind::Backdrop, "original");
         if let Some(key) = next_key.as_ref()
             && !self.images.contains(key)
             && self.hero_retries < HERO_RETRY_LIMIT
@@ -1146,7 +1624,7 @@ impl AppState {
             self.request_image(key.clone());
             return false;
         }
-        self.previous_hero_backdrop = image_key(slides[current], ImageKind::Backdrop, "w1280")
+        self.previous_hero_backdrop = image_key(slides[current], ImageKind::Backdrop, "original")
             .and_then(|key| self.images.get(&key));
         self.hero_index = self.hero_index.wrapping_add(1);
         self.transition_title = Some(slides[next].id);
@@ -1164,14 +1642,19 @@ impl AppState {
         false
     }
 
-    fn retain_active_hero_images(&mut self, slides: &[&TitleSummary], active_index: usize) {
+    fn retain_active_hero_images(
+        &mut self,
+        slides: &[&TitleSummary],
+        active_index: usize,
+        preview_items: &[TitleSummary],
+    ) {
         let mut hero_ids = HashSet::new();
         let mut hero_images = HashSet::new();
         if !slides.is_empty() {
             for index in [active_index, (active_index + 1) % slides.len()] {
                 let item = slides[index];
                 hero_ids.insert(item.id);
-                if let Some(key) = image_key(item, ImageKind::Backdrop, "w1280") {
+                if let Some(key) = image_key(item, ImageKind::Backdrop, "original") {
                     hero_images.insert(key);
                 }
                 if let Some(key) = self
@@ -1181,6 +1664,16 @@ impl AppState {
                 {
                     hero_images.insert(key);
                 }
+            }
+            for item in slides.iter().take(5) {
+                if let Some(key) = image_key(item, ImageKind::Backdrop, "w780") {
+                    hero_images.insert(key);
+                }
+            }
+        }
+        for item in preview_items {
+            if let Some(key) = image_key(item, ImageKind::Backdrop, "w500") {
+                hero_images.insert(key);
             }
         }
         self.title_details.retain(|id, _| hero_ids.contains(id));
@@ -1251,20 +1744,6 @@ impl ImageCache {
     }
 }
 
-fn filter_shelf(shelf: &Shelf, kind: MediaKind) -> Option<Shelf> {
-    let items = shelf
-        .items
-        .iter()
-        .filter(|item| item.kind == kind)
-        .cloned()
-        .collect::<Vec<_>>();
-    (!items.is_empty()).then(|| Shelf {
-        key: shelf.key.clone(),
-        title: shelf.title.clone(),
-        items,
-    })
-}
-
 fn image_key(item: &TitleSummary, kind: ImageKind, size_bucket: &str) -> Option<ImageKey> {
     let path = match kind {
         ImageKind::Poster => item.poster_path.as_ref(),
@@ -1281,11 +1760,39 @@ fn image_key(item: &TitleSummary, kind: ImageKind, size_bucket: &str) -> Option<
 
 fn logo_image_key(details: &TitleDetails) -> Option<ImageKey> {
     Some(ImageKey {
-        provider: details.summary.primary_provider,
+        provider: details
+            .logo_provider
+            .unwrap_or(details.summary.primary_provider),
         path: details.logo_path.clone()?,
         kind: ImageKind::Logo,
         size_bucket: "w500".to_string(),
     })
+}
+
+fn detail_metadata(details: &TitleDetails) -> String {
+    let mut fields = Vec::new();
+    if let Some(year) = details.summary.year {
+        fields.push(year.to_string());
+    }
+    fields.push(match details.summary.kind {
+        MediaKind::Movie => "Movie".to_string(),
+        MediaKind::Series => "TV Series".to_string(),
+        _ => "Media".to_string(),
+    });
+    if let Some(runtime) = details.runtime_min {
+        fields.push(format!("{runtime} min"));
+    }
+    if let Some(seasons) = details.seasons_count {
+        fields.push(format!("{seasons} seasons"));
+    }
+    if let Some(status) = details
+        .status
+        .as_deref()
+        .filter(|status| !status.is_empty())
+    {
+        fields.push(status.to_string());
+    }
+    fields.join("  ·  ")
 }
 
 fn hero_metadata(item: &TitleSummary, details: Option<&TitleDetails>) -> String {
@@ -1308,14 +1815,51 @@ fn hero_metadata(item: &TitleSummary, details: Option<&TitleDetails>) -> String 
         if let Some(runtime) = details.runtime_min {
             metadata.push(format!("{runtime} min"));
         }
-        if let Some((source, value)) = details.external_ratings.first() {
-            metadata.push(format!("{source} {value}"));
-        }
-    }
-    if let Some(score) = item.vote_average {
-        metadata.push(format!("★ {score:.1}"));
     }
     metadata.join("   ·   ")
+}
+
+fn external_rating(details: Option<&TitleDetails>, source_name: &str) -> Option<String> {
+    let rating = details?.external_ratings.iter().find(|rating| {
+        let name = rating.name.to_ascii_lowercase();
+        match source_name {
+            "imdb" => name.contains("imdb") || name.contains("internet movie database"),
+            "rotten tomatoes" => name.contains("rotten") || name.contains("tomato"),
+            _ => false,
+        }
+    })?;
+
+    if source_name == "rotten tomatoes" {
+        Some(format_percent(&rating.value))
+    } else {
+        Some(format_rating(&rating.value))
+    }
+}
+
+fn format_rating(value: &str) -> String {
+    value
+        .parse::<f32>()
+        .ok()
+        .filter(|rating| rating.is_finite())
+        .map(|rating| format!("{rating:.1}"))
+        .unwrap_or_else(|| value.to_owned())
+}
+
+fn format_percent(value: &str) -> String {
+    if value.trim_end().ends_with('%') {
+        return value.to_owned();
+    }
+    match value.parse::<f32>() {
+        Ok(rating) if rating.is_finite() => {
+            let percent = if rating <= 1.0 {
+                rating * 100.0
+            } else {
+                rating
+            };
+            format!("{percent:.0}%")
+        }
+        _ => value.to_owned(),
+    }
 }
 
 fn hero_overview(item: &TitleSummary, details: Option<&TitleDetails>) -> String {

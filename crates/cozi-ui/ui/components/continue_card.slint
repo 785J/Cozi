@@ -1,114 +1,102 @@
 import { ContinueSummary } from "../models.slint";
+import { SkeletonBlock } from "skeleton_block.slint";
 
 export component ContinueCard inherits Rectangle {
     in property <ContinueSummary> item;
-    callback play-requested();
+    in property <length> card-width: 272px;
+    in property <length> card-height: 153px;
 
-    in-out property <bool> hovered: false;
-    width: 280px;
-    height: 157.5px;
+    in property <float> skeleton-phase: 0.4;
+    callback play-requested(string);
+    callback scroll-requested(length);
+
+    width: root.card-width;
+    height: root.card-height;
     border-radius: 10px;
-    background: #202020ff;
+    background: #171717ff;
     clip: true;
 
-    Rectangle {
+    Image {
+        source: root.item.image;
         width: 100%;
         height: 100%;
-        border-radius: 10px;
-        clip: true;
-        Image {
-            source: root.item.image;
-            width: 100%;
-            height: 100%;
-            image-fit: cover;
-        }
+        image-fit: cover;
+    }
+
+    if (root.item.image-loading): SkeletonBlock {
+        width: 100%;
+        height: 100%;
+        corner-radius: 10px;
+        phase: root.skeleton-phase;
     }
 
     Rectangle {
         width: 100%;
         height: 100%;
-        background: @linear-gradient(180deg, #00000000 0%, #080808ed 100%);
+        background: @linear-gradient(180deg, #00000010 30%, #05050540 58%, #050505e6 100%);
     }
 
-    VerticalLayout {
+
+    if (root.item.has-logo): Image {
         x: 12px;
-        y: parent.height - 44px;
+        y: parent.height - (root.item.has-progress ? 64px : 58px);
         width: parent.width - 24px;
-        height: 32px;
-        spacing: 3px;
-        Text {
-            text: root.item.title;
-            min-width: 0px;
-            color: #ffffffff;
-            font-size: 14px;
-            font-weight: 600;
-            overflow: elide;
-        }
-        Text {
-            text: root.item.subtitle;
-            min-width: 0px;
-            color: #ddddddff;
-            font-size: 11px;
-            overflow: elide;
-        }
+        height: 30px;
+        source: root.item.logo;
+        image-fit: contain;
+        horizontal-alignment: left;
+    }
+
+    if (!root.item.has-logo): Text {
+        x: 12px;
+        y: parent.height - (root.item.has-progress ? 58px : 52px);
+        width: parent.width - 24px;
+        height: 24px;
+        text: root.item.title;
+        color: #ffffffff;
+        font-size: 15px;
+        font-weight: 700;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if (root.item.subtitle != ""): Text {
+        x: 12px;
+        y: parent.height - (root.item.has-progress ? 32px : 26px);
+        width: parent.width - 24px;
+        height: 16px;
+        text: root.item.subtitle;
+        color: #d4d4d8ff;
+        font-size: 11px;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
     }
 
     if (root.item.has-progress): Rectangle {
-        y: parent.height - 3px;
-        width: 100%;
+        x: 12px;
+        y: parent.height - 11px;
+        width: parent.width - 24px;
         height: 3px;
-        background: #ffffff33;
+        border-radius: 1.5px;
+        background: #ffffff38;
+        clip: true;
         Rectangle {
             width: parent.width * root.item.progress;
             height: parent.height;
-            background: #ffffffff;
+            border-radius: 1.5px;
+            background: #e52e43ff;
         }
     }
 
-    TouchArea {
+    card-touch := TouchArea {
         width: 100%;
         height: 100%;
-        changed has-hover => { root.hovered = self.has-hover; }
-    }
-
-    if (root.hovered): Rectangle {
-        width: 100%;
-        height: parent.height - 52px;
-        background: rgba(0, 0, 0, 0.08);
-        Text {
-            x: 12px;
-            y: 0;
-            width: parent.width - 62px;
-            height: parent.height;
-            text: root.item.overview;
-            min-width: 0px;
-            color: #ffffffff;
-            font-size: 11px;
-            vertical-alignment: center;
-            wrap: word-wrap;
-            overflow: elide;
+        mouse-cursor: pointer;
+        scroll-event(event) => {
+            root.scroll-requested(event.delta-y);
+            return accept;
         }
-        Rectangle {
-            x: parent.width - 50px;
-            y: (parent.height - 38px) / 2;
-            width: 38px;
-            height: 38px;
-            border-radius: 19px;
-            background: #111111bb;
-            Image {
-                source: @image-url("../../assets/icons/play.svg");
-                width: 18px;
-                height: 18px;
-                colorize: #ffffffff;
-                x: 10px;
-                y: 10px;
-            }
-            TouchArea {
-                width: 100%;
-                height: 100%;
-                mouse-cursor: pointer;
-                clicked => { root.play-requested(); }
-            }
-        }
+        clicked => { root.play-requested(root.item.id); }
     }
 }

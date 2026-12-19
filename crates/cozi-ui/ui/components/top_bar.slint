@@ -3,6 +3,8 @@ import { Theme } from "../../../cozi-theme/ui/theme.slint";
 export component TopBar inherits Rectangle {
     in property <bool> maximized: false;
     in property <bool> native-maximize-hovered: false;
+    in property <bool> custom-titlebar: false;
+    in property <bool> show-search: false;
     callback search-requested();
     callback minimize-requested();
     callback maximize-requested();
@@ -13,6 +15,7 @@ export component TopBar inherits Rectangle {
     background: transparent;
 
     search := Rectangle {
+        visible: root.show-search;
         x: (parent.width - self.width) / 2;
         y: 8px;
         width: min(380px, max(220px, min(parent.width * 0.28, parent.width - 170px)));
@@ -75,10 +78,10 @@ export component TopBar inherits Rectangle {
         }
     }
 
-    WindowMoveArea {
+    if (root.custom-titlebar): WindowMoveArea {
         x: 0;
         y: 0;
-        width: search.x;
+        width: root.show-search ? search.x : max(0px, parent.width - 138px);
         height: parent.height;
         TouchArea {
             width: 100%;
@@ -87,7 +90,7 @@ export component TopBar inherits Rectangle {
         }
     }
 
-    WindowMoveArea {
+    if (root.custom-titlebar && root.show-search): WindowMoveArea {
         x: search.x + search.width;
         y: 0;
         width: max(0px, parent.width - 138px - search.x - search.width);
@@ -99,7 +102,7 @@ export component TopBar inherits Rectangle {
         }
     }
 
-    HorizontalLayout {
+    if (root.custom-titlebar): HorizontalLayout {
         x: parent.width - 138px;
         y: 0;
         width: 138px;

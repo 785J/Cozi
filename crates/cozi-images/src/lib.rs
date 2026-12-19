@@ -4,28 +4,21 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use moka::future::Cache;
 use cozi_core::{Bitmap, BitmapFormat, EngineError, ImageKey, Result};
 use cozi_network::NetClient;
 use cozi_storage::Store;
 use cozi_tmdb::TmdbClient;
+use moka::future::Cache;
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
+use url::Url;
 
 const MAX_CONCURRENT_IMAGE_LOADS: usize = 8;
 
 /// Picks the smallest official TMDB poster size >= physical pixel width.
 pub fn select_poster_size(logical_width: f32, dpi_scale: f32) -> &'static str {
     let needed = (logical_width * dpi_scale).ceil() as u32;
-    if needed <= 185 {
-        "w185"
-    } else if needed <= 342 {
-        "w342"
-    } else if needed <= 500 {
-        "w500"
-    } else {
-        "w780"
-    }
+    if needed <= 185 { "w185" } else { "w342" }
 }
 
 /// Picks the smallest official TMDB backdrop size >= physical pixel width.
@@ -86,7 +79,7 @@ impl ImagePipeline {
                     .map_err(|e| EngineError::Image(format!("read cached image: {e}")))?,
             )
         } else {
-            let url = TmdbClient::image_url(&key.size_bucket, &key.path)?;
+            let url = image_url_for_key(key)?;
             let downloaded = self.net.get_image_bytes(&url).await?;
             if let Some(parent) = disk_path.parent() {
                 let _ = tokio::fs::create_dir_all(parent).await;
@@ -130,16 +123,61 @@ impl ImagePipeline {
     }
 }
 
+fn image_url_for_key(key: &ImageKey) -> Result<Url> {
+    match key.provider {
+        cozi_core::ProviderId::Tmdb => TmdbClient::image_url(&key.size_bucket, &key.path),
+        cozi_core::ProviderId::AniList => {
+            let url = Url::parse(&key.path)
+                .map_err(|e| EngineError::Image(format!("invalid AniList image URL: {e}")))?;
+            let allowed_host = matches!(
+                url.host_str(),
+                Some("s1.anilist.co" | "s2.anilist.co" | "s3.anilist.co" | "s4.anilist.co")
+            );
+            if url.scheme() != "https"
+                || !allowed_host
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.port().is_some()
+                || !url.path().starts_with("/file/anilistcdn/media/anime/")
+            {
+                return Err(EngineError::Image("unexpected AniList image URL".into()));
+            }
+            Ok(url)
+        }
+        cozi_core::ProviderId::Fanart => {
+            let url = Url::parse(&key.path)
+                .map_err(|e| EngineError::Image(format!("invalid Fanart image URL: {e}")))?;
+            if url.scheme() != "https"
+                || url.host_str() != Some("assets.fanart.tv")
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.port().is_some()
+            {
+                return Err(EngineError::Image("unexpected Fanart image host".into()));
+            }
+            Ok(url)
+        }
+        _ => Err(EngineError::Image(format!(
+            "unsupported image provider: {}",
+            key.provider.as_str()
+        ))),
+    }
+}
+
 fn decode_bitmap(raw: &[u8], size_bucket: &str) -> Result<Bitmap> {
     let img = image::load_from_memory(raw)
         .map_err(|e| EngineError::Image(format!("decode image: {e}")))?;
-    let max_dimension = size_bucket
-        .strip_prefix('w')
-        .and_then(|width| width.parse::<u32>().ok())
-        .filter(|width| *width > 0)
-        .unwrap_or(1280)
-        .min(1280);
-    let img = img.thumbnail(max_dimension, max_dimension);
+    let img = if size_bucket == "original" {
+        img
+    } else {
+        let max_dimension = size_bucket
+            .strip_prefix('w')
+            .and_then(|width| width.parse::<u32>().ok())
+            .filter(|width| *width > 0)
+            .unwrap_or(1280)
+            .min(1280);
+        img.thumbnail(max_dimension, max_dimension)
+    };
     let rgba = img.to_rgba8();
     let (width, height) = rgba.dimensions();
     let bytes: Arc<[u8]> = Arc::from(rgba.into_raw());
@@ -171,6 +209,65 @@ mod tests {
 
         assert_eq!((bitmap.width, bitmap.height), (32, 16));
         assert_eq!(bitmap.bytes.len(), 32 * 16 * 4);
+    }
+
+    #[test]
+    fn decode_bitmap_preserves_original_resolution() {
+        let source = image::RgbaImage::from_pixel(1600, 900, image::Rgba([1, 2, 3, 255]));
+        let mut encoded = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(source)
+            .write_to(&mut encoded, image::ImageFormat::Png)
+            .unwrap();
+
+        let bitmap = decode_bitmap(encoded.get_ref(), "original").unwrap();
+
+        assert_eq!((bitmap.width, bitmap.height), (1600, 900));
+    }
+
+    #[test]
+    fn poster_requests_stay_within_shelf_size_buckets() {
+        assert_eq!(select_poster_size(160.0, 1.0), "w185");
+        assert_eq!(select_poster_size(600.0, 2.0), "w342");
+    }
+
+    #[test]
+    fn fanart_urls_are_restricted_to_the_asset_host() {
+        let valid = ImageKey {
+            provider: ProviderId::Fanart,
+            path: "https://assets.fanart.tv/fanart/movies/42/logo.png".into(),
+            kind: ImageKind::Logo,
+            size_bucket: "w500".into(),
+        };
+        assert_eq!(
+            image_url_for_key(&valid).unwrap().host_str(),
+            Some("assets.fanart.tv")
+        );
+
+        let invalid = ImageKey {
+            path: "https://evil.example/logo.png".into(),
+            ..valid
+        };
+        assert!(image_url_for_key(&invalid).is_err());
+    }
+
+    #[test]
+    fn anilist_images_are_restricted_to_the_anime_cdn() {
+        let valid = ImageKey {
+            provider: ProviderId::AniList,
+            path: "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/123.jpg".into(),
+            kind: ImageKind::Poster,
+            size_bucket: "w342".into(),
+        };
+        assert_eq!(
+            image_url_for_key(&valid).unwrap().host_str(),
+            Some("s4.anilist.co")
+        );
+
+        let invalid = ImageKey {
+            path: "https://evil.example/file/anilistcdn/media/anime/123.jpg".into(),
+            ..valid
+        };
+        assert!(image_url_for_key(&invalid).is_err());
     }
 
     #[test]

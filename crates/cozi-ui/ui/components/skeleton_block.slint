@@ -1,0 +1,10 @@
+import { Theme } from "../../../cozi-theme/ui/theme.slint";
+
+export component SkeletonBlock inherits Rectangle {
+    in property <float> phase: 0.4;
+    in property <length> corner-radius: 8px;
+
+    border-radius: root.corner-radius;
+    background: Theme.bgElevated.with-alpha(0.28 + root.phase * 0.22);
+    animate background { duration: 650ms; easing: ease-in-out; }
+}

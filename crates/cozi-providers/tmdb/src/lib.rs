@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use cozi_core::{
     EngineError, HostId, MediaKind, PersonCredit, ProviderId, Result, Shelf, ShelfKey,
-    TitleDetails, TitleId, TitleSummary,
+    TitleDetails, TitleId, TitleSummary, VideoLink, WatchProvider,
 };
 use cozi_network::NetClient;
 use serde::Deserialize;
@@ -23,27 +23,74 @@ pub struct TmdbClient {
 }
 
 impl TmdbClient {
-    pub async fn discover_genre(&self, kind: MediaKind, genre_id: u32, api_key: &str) -> Result<Shelf> {
-        let media = if kind == MediaKind::Movie { "movie" } else { "tv" };
+    pub async fn discover_genre(
+        &self,
+        kind: MediaKind,
+        genre_id: u32,
+        api_key: &str,
+    ) -> Result<Shelf> {
+        let media = if kind == MediaKind::Movie {
+            "movie"
+        } else {
+            "tv"
+        };
         let genre = genre_id.to_string();
-        let (page, _): (TmdbListResponse, _) = self.fetch_with_failover(
-            &format!("/discover/{media}"),
-            &[("with_genres", &genre), ("sort_by", "popularity.desc"), ("include_adult", "false")],
-            api_key,
-        ).await?;
+        let (page, _): (TmdbListResponse, _) = self
+            .fetch_with_failover(
+                &format!("/discover/{media}"),
+                &[
+                    ("with_genres", &genre),
+                    ("sort_by", "popularity.desc"),
+                    ("include_adult", "false"),
+                ],
+                api_key,
+            )
+            .await?;
         Ok(Shelf {
             key: ShelfKey(format!("tmdb:discover:{media}:{genre_id}")),
             title: "Popular in genre".into(),
-            items: page.results.into_iter().filter_map(normalize_list_item).collect(),
+            items: page
+                .results
+                .into_iter()
+                .filter_map(normalize_list_item)
+                .collect(),
         })
     }
+    pub async fn fetch_genres(
+        &self,
+        kind: MediaKind,
+        api_key: &str,
+    ) -> Result<Vec<cozi_core::Genre>> {
+        let media = if kind == MediaKind::Movie {
+            "movie"
+        } else {
+            "tv"
+        };
+        let (response, _): (TmdbGenreListResponse, _) = self
+            .fetch_with_failover(&format!("/genre/{media}/list"), &[], api_key)
+            .await?;
+        Ok(response
+            .genres
+            .into_iter()
+            .filter(|genre| genre.id > 0 && !genre.name.trim().is_empty())
+            .map(|genre| cozi_core::Genre {
+                id: genre.id,
+                name: genre.name,
+            })
+            .collect())
+    }
+
     pub async fn fetch_summary(
         &self,
         id: &str,
         kind: MediaKind,
         api_key: &str,
     ) -> Result<TitleSummary> {
-        let media = if kind == MediaKind::Movie { "movie" } else { "tv" };
+        let media = if kind == MediaKind::Movie {
+            "movie"
+        } else {
+            "tv"
+        };
         let (mut item, _): (TmdbListItemDto, _) = self
             .fetch_with_failover(&format!("/{media}/{id}"), &[], api_key)
             .await?;
@@ -229,7 +276,10 @@ impl TmdbClient {
             .fetch_with_failover(
                 &endpoint,
                 &[
-                    ("append_to_response", "credits,images,external_ids"),
+                    (
+                        "append_to_response",
+                        "credits,images,external_ids,videos,recommendations,watch/providers",
+                    ),
                     ("include_image_language", "en,null"),
                 ],
                 api_key,
@@ -238,11 +288,20 @@ impl TmdbClient {
 
         let mut provider_ids = HashMap::new();
         provider_ids.insert(ProviderId::Tmdb, raw.id.to_string());
-        if let Some(ext) = &raw.external_ids
-            && let Some(imdb) = &ext.imdb_id
-            && !imdb.is_empty()
-        {
-            provider_ids.insert(ProviderId::Imdb, imdb.clone());
+        if let Some(ext) = &raw.external_ids {
+            if let Some(imdb) = &ext.imdb_id
+                && !imdb.is_empty()
+            {
+                provider_ids.insert(ProviderId::Imdb, imdb.clone());
+            }
+            if let Some(tvdb_id) = ext.tvdb_id {
+                provider_ids.insert(ProviderId::Tvdb, tvdb_id.to_string());
+            }
+            if let Some(wikidata_id) = &ext.wikidata_id
+                && !wikidata_id.is_empty()
+            {
+                provider_ids.insert(ProviderId::Wikidata, wikidata_id.clone());
+            }
         }
 
         let display_title = raw
@@ -294,13 +353,80 @@ impl TmdbClient {
 
         let logo_path = raw
             .images
-            .and_then(|imgs| imgs.logos.into_iter().next())
-            .map(|l| l.file_path);
+            .as_ref()
+            .and_then(|imgs| imgs.logos.first())
+            .map(|l| l.file_path.clone());
+        let videos = raw
+            .videos
+            .map(|response| response.results)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|video| !video.key.is_empty())
+            .map(|video| VideoLink {
+                provider: ProviderId::Tmdb,
+                name: video.name,
+                site: video.site,
+                key: video.key,
+                video_type: video.video_type,
+                official: video.official,
+            })
+            .collect();
+        let recommendations = raw
+            .recommendations
+            .map(|response| response.results)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(normalize_list_item)
+            .collect();
+        let watch_providers = raw
+            .watch_providers
+            .and_then(|mut response| response.results.remove(&self.region.to_ascii_uppercase()))
+            .map(|region| {
+                let mut providers = Vec::new();
+                for (access_type, rows) in [
+                    ("flatrate", region.flatrate),
+                    ("free", region.free),
+                    ("ads", region.ads),
+                    ("rent", region.rent),
+                    ("buy", region.buy),
+                ] {
+                    providers.extend(rows.into_iter().map(|provider| WatchProvider {
+                        provider: ProviderId::Tmdb,
+                        region: self.region.to_ascii_uppercase(),
+                        name: provider.provider_name,
+                        logo_path: provider.logo_path,
+                        link: region.link.clone(),
+                        access_type: access_type.to_string(),
+                    }));
+                }
+                providers
+            })
+            .unwrap_or_default();
 
+        let logo_provider = logo_path.as_ref().map(|_| ProviderId::Tmdb);
         let runtime_min = raw
             .runtime
             .filter(|&r| r > 0)
             .or_else(|| raw.episode_run_time.first().copied().filter(|&r| r > 0));
+
+        let mut field_sources = HashMap::new();
+        for field in [
+            "summary",
+            "runtime_min",
+            "genres",
+            "tagline",
+            "status",
+            "credits",
+            "seasons_count",
+            "videos",
+            "recommendations",
+            "watch_providers",
+        ] {
+            field_sources.insert(field.to_string(), ProviderId::Tmdb);
+        }
+        if logo_path.is_some() {
+            field_sources.insert("logo_path".to_string(), ProviderId::Tmdb);
+        }
 
         Ok((
             TitleDetails {
@@ -313,7 +439,16 @@ impl TmdbClient {
                 seasons_count: raw.number_of_seasons,
                 episodes: Vec::new(),
                 logo_path,
+                logo_provider,
                 external_ratings: Vec::new(),
+                videos,
+                recommendations,
+                watch_providers,
+                anime_metadata: None,
+                anime_episode_mappings: Vec::new(),
+                next_episode: None,
+                next_air_date: None,
+                field_sources,
             },
             host,
         ))
@@ -413,11 +548,22 @@ struct TmdbDetailsDto {
     credits: Option<TmdbCreditsDto>,
     images: Option<TmdbImagesDto>,
     external_ids: Option<TmdbExternalIdsDto>,
+    videos: Option<TmdbVideoResponseDto>,
+    recommendations: Option<TmdbRecommendationResponseDto>,
+    #[serde(rename = "watch/providers")]
+    watch_providers: Option<TmdbWatchProvidersResponseDto>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct TmdbGenreListResponse {
+    genres: Vec<TmdbGenreDto>,
 }
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct TmdbGenreDto {
+    id: u32,
     name: String,
 }
 
@@ -451,11 +597,60 @@ struct TmdbLogoDto {
 #[serde(default)]
 struct TmdbExternalIdsDto {
     imdb_id: Option<String>,
+    tvdb_id: Option<u64>,
+    wikidata_id: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct TmdbVideoResponseDto {
+    results: Vec<TmdbVideoDto>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct TmdbVideoDto {
+    name: String,
+    site: String,
+    key: String,
+    #[serde(rename = "type")]
+    video_type: String,
+    official: bool,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct TmdbRecommendationResponseDto {
+    results: Vec<TmdbListItemDto>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct TmdbWatchProvidersResponseDto {
+    results: HashMap<String, TmdbRegionWatchProvidersDto>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct TmdbRegionWatchProvidersDto {
+    link: Option<String>,
+    flatrate: Vec<TmdbWatchProviderDto>,
+    free: Vec<TmdbWatchProviderDto>,
+    ads: Vec<TmdbWatchProviderDto>,
+    rent: Vec<TmdbWatchProviderDto>,
+    buy: Vec<TmdbWatchProviderDto>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct TmdbWatchProviderDto {
+    provider_name: String,
+    logo_path: Option<String>,
 }
 
 #[cfg(test)]
 mod tests {
-    use super::TmdbClient;
+    use super::{TmdbClient, TmdbDetailsDto, TmdbGenreListResponse};
 
     #[test]
     fn image_url_accepts_valid_tmdb_path() {
@@ -472,5 +667,40 @@ mod tests {
         assert!(TmdbClient::image_url("https://evil.com", "/poster.jpg").is_err());
         assert!(TmdbClient::image_url("w342/evil", "/poster.jpg").is_err());
         assert!(TmdbClient::image_url("w342", "/poster.jpg?token=1").is_err());
+    }
+
+    #[test]
+    fn genre_catalog_deserializes_provider_ids_and_names() {
+        let response: TmdbGenreListResponse = serde_json::from_str(
+            r#"{"genres":[{"id":28,"name":"Action"},{"id":35,"name":"Comedy"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(response.genres[0].id, 28);
+        assert_eq!(response.genres[0].name, "Action");
+        assert_eq!(response.genres[1].id, 35);
+    }
+
+    #[test]
+    fn details_deserialize_append_sections_and_watch_region() {
+        let raw: TmdbDetailsDto = serde_json::from_str(
+            r#"{
+                "id": 42,
+                "videos": {"results": [{"name": "Trailer", "site": "YouTube", "key": "abc", "type": "Trailer", "official": true}]},
+                "recommendations": {"results": [{"id": 7, "media_type": "movie", "title": "Related"}]},
+                "watch/providers": {"results": {"US": {"link": "https://example.test", "flatrate": [{"provider_name": "Example", "logo_path": "/logo.png"}]}}}
+            }"#,
+        )
+        .unwrap();
+
+        assert_eq!(raw.videos.unwrap().results[0].key, "abc");
+        assert_eq!(
+            raw.recommendations.unwrap().results[0].title.as_deref(),
+            Some("Related")
+        );
+        let providers = raw.watch_providers.unwrap().results;
+        assert_eq!(
+            providers.get("US").unwrap().flatrate[0].provider_name,
+            "Example"
+        );
     }
 }

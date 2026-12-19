@@ -1,0 +1,210 @@
+import { ContinueSummary } from "../models.slint";
+import { ContinueCard } from "continue_card.slint";
+import { Theme } from "../../../cozi-theme/ui/theme.slint";
+
+export component ContinueWheel inherits Rectangle {
+    in property <[ContinueSummary]> items: [];
+    in property <float> skeleton-phase: 0.4;
+    in-out property <int> active-index: 0;
+    in-out property <float> scroll-pos: 0.0;
+    private property <float> scroll-target: 0.0;
+    private property <float> scroll-difference:
+        root.scroll-target + root.center-offset - root.scroll-pos;
+    callback play-requested(string);
+
+    private property <length> card-width: 192px;
+    private property <length> card-height: 108px;
+    private property <length> card-spacing: 8px;
+    private property <length> pitch: card-height + card-spacing;
+    private property <length> wheel-radius: 1650px;
+    private property <length> right-pad: 32px;
+    private property <length> edge-tuck: 26px;
+    private property <angle> step-angle: 4.03deg;
+    private property <length> apex-right: root.width - right-pad;
+    private property <length> apex-x: apex-right - card-width / 2;
+    private property <length> wheel-top: 34px;
+    private property <length> hub-y: root.height / 2;
+    private property <int> visible-count: max(1, floor(
+        (root.height - wheel-top + card-spacing) / pitch
+    ));
+    private property <int> max-first-index: max(0, root.items.length - visible-count);
+    private property <float> center-offset: (root.visible-count - 1) * 0.5;
+
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    clip: true;
+
+    Timer {
+        interval: 16ms;
+        running: abs(root.scroll-difference) > 0.01;
+        triggered => {
+            if (abs(root.scroll-difference) < 0.05) {
+                root.scroll-pos = root.scroll-target + root.center-offset;
+            } else {
+                root.scroll-pos += root.scroll-difference * 0.24;
+            }
+        }
+    }
+
+    init => {
+        root.scroll-target = root.active-index * 1.0;
+        root.scroll-pos = root.scroll-target + root.center-offset;
+    }
+
+    changed items => {
+        if (root.items.length == 0 || root.active-index < 0) {
+            root.active-index = 0;
+        } else if (root.active-index > root.max-first-index) {
+            root.active-index = root.max-first-index;
+        }
+        root.scroll-target = root.active-index * 1.0;
+        root.scroll-pos = root.scroll-target + root.center-offset;
+    }
+
+    changed visible-count => {
+        if (root.active-index > root.max-first-index) {
+            root.active-index = root.max-first-index;
+        }
+        root.scroll-target = root.active-index * 1.0;
+        root.scroll-pos = root.scroll-target + root.center-offset;
+    }
+
+    function step(direction: int) {
+        if (direction < 0 && root.scroll-target > 0.0) {
+            root.scroll-target = max(0.0, root.scroll-target - 1.0);
+        } else if (direction > 0 && root.scroll-target < root.max-first-index) {
+            root.scroll-target = min(root.max-first-index * 1.0, root.scroll-target + 1.0);
+        }
+        root.active-index = root.scroll-target.round();
+    }
+
+    function handle-scroll(delta: length) {
+        if (delta == 0px || root.items.length <= root.visible-count) {
+            return;
+        }
+        root.scroll-target = max(0.0, min(root.max-first-index * 1.0,
+            root.scroll-target - delta / root.pitch));
+        root.active-index = root.scroll-target.round();
+    }
+
+    Text {
+        x: 20px;
+        y: 4px;
+        width: parent.width - 84px;
+        height: 26px;
+        text: "";
+        color: Theme.textPrimary;
+        font-size: 17px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        x: parent.width - 58px;
+        y: 4px;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: previous-touch.has-hover ? #ffffff22 : transparent;
+        Text {
+            width: 100%;
+            height: 100%;
+            text: "↑";
+            color: previous-touch.has-hover ? Theme.textPrimary : Theme.textSecondary;
+            font-size: 14px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        previous-touch := TouchArea {
+            width: 100%;
+            height: 100%;
+            mouse-cursor: pointer;
+            clicked => { root.step(-1); }
+        }
+    }
+
+    Rectangle {
+        x: parent.width - 30px;
+        y: 4px;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: next-touch.has-hover ? #ffffff22 : transparent;
+        Text {
+            width: 100%;
+            height: 100%;
+            text: "↓";
+            color: next-touch.has-hover ? Theme.textPrimary : Theme.textSecondary;
+            font-size: 14px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        next-touch := TouchArea {
+            width: 100%;
+            height: 100%;
+            mouse-cursor: pointer;
+            clicked => { root.step(1); }
+        }
+    }
+
+    scroll-touch := TouchArea {
+        x: 0;
+        y: root.wheel-top;
+        width: 100%;
+        height: parent.height - root.wheel-top;
+        scroll-event(event) => {
+            if (event.delta-y != 0px && root.items.length > root.visible-count) {
+                root.handle-scroll(event.delta-y);
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    for item[index] in root.items: Rectangle {
+        private property <float> k: index * 1.0 - root.scroll-pos;
+        private property <angle> theta: k * root.step-angle;
+        private property <float> abs-k: k < 0.0 ? -k : k;
+        private property <length> tuck:
+            root.edge-tuck * pow(max(0.0, abs-k - 1.0), 1.6);
+        private property <length> center-y: root.hub-y + root.wheel-radius * sin(theta);
+        private property <float> edge-fade: min(1.0, min(
+            max(0.0, center-y / 96px),
+            max(0.0, (root.height - center-y) / 96px)
+        ));
+
+        x: root.apex-x + root.wheel-radius * (1 - cos(theta)) + tuck - self.width / 2;
+        y: center-y - self.height / 2;
+        width: root.card-width;
+        height: root.card-height;
+        transform-rotation: -theta;
+        opacity: edge-fade * max(0.22, min(1.0, 1.0 - max(0.0, abs-k - 0.35) * 0.24));
+        background: transparent;
+
+
+        ContinueCard {
+            card-width: root.card-width;
+            card-height: root.card-height;
+
+            item: item;
+            skeleton-phase: root.skeleton-phase;
+            play-requested(id) => { root.play-requested(id); }
+            scroll-requested(delta) => { root.handle-scroll(delta); }
+        }
+    }
+
+
+    if (root.items.length == 0): Text {
+        x: 8px;
+        y: (parent.height - self.height) / 2;
+        width: parent.width - 16px;
+        height: 48px;
+        text: "Your next titles will appear here.";
+        color: Theme.textSecondary;
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+}

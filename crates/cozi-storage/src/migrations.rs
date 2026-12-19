@@ -1,7 +1,8 @@
-use rusqlite::Connection;
 use cozi_core::{EngineError, Result};
+use rusqlite::Connection;
 
-const CACHE_MIGRATIONS: &[&str] = &[r#"
+const CACHE_MIGRATIONS: &[&str] = &[
+    r#"
     CREATE TABLE IF NOT EXISTS titles (
         id INTEGER PRIMARY KEY,
         kind TEXT NOT NULL CHECK(kind IN ('movie','tv','person')),
@@ -91,7 +92,8 @@ const CACHE_MIGRATIONS: &[&str] = &[r#"
         INSERT INTO titles_fts(rowid, title, original_title)
         VALUES (new.id, new.title, new.original_title);
     END;
-    "#, r#"
+    "#,
+    r#"
     ALTER TABLE provider_ids RENAME TO provider_ids_old;
     CREATE TABLE provider_ids (
         title_id INTEGER NOT NULL REFERENCES titles(id) ON DELETE CASCADE,
@@ -105,9 +107,80 @@ const CACHE_MIGRATIONS: &[&str] = &[r#"
         SELECT p.title_id, p.provider, p.provider_id, t.kind
         FROM provider_ids_old p JOIN titles t ON t.id = p.title_id;
     DROP TABLE provider_ids_old;
-    "#];
+    "#,
+    r#"
+    CREATE TABLE IF NOT EXISTS id_map (
+        mapping_id INTEGER PRIMARY KEY,
+        anilist_id INTEGER NOT NULL,
+        mal_id INTEGER,
+        anidb_id INTEGER,
+        kitsu_id INTEGER,
+        tvdb_id INTEGER,
+        tmdb_id INTEGER,
+        media_type TEXT CHECK(media_type IN ('movie','series') OR media_type IS NULL),
+        tmdb_season INTEGER,
+        episode_offset INTEGER,
+        source TEXT NOT NULL,
+        verified INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS id_map_anilist_idx ON id_map(anilist_id);
+    CREATE INDEX IF NOT EXISTS id_map_tmdb_idx ON id_map(tmdb_id, media_type, tmdb_season);
 
-const USER_MIGRATIONS: &[&str] = &[r#"
+    CREATE TABLE IF NOT EXISTS anime_episode_cache (
+        anilist_id INTEGER PRIMARY KEY,
+        payload_json TEXT NOT NULL,
+        fetched_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS anime_dataset_state (
+        source TEXT PRIMARY KEY,
+        etag TEXT,
+        synced_at INTEGER NOT NULL
+    );
+    "#,
+    r#"
+    CREATE TABLE IF NOT EXISTS anime_dataset_state (
+        source TEXT PRIMARY KEY,
+        etag TEXT,
+        synced_at INTEGER NOT NULL
+    );
+    "#,
+    r#"
+    CREATE TABLE IF NOT EXISTS id_map (
+        mapping_id INTEGER PRIMARY KEY,
+        anilist_id INTEGER NOT NULL,
+        mal_id INTEGER,
+        anidb_id INTEGER,
+        kitsu_id INTEGER,
+        tvdb_id INTEGER,
+        tmdb_id INTEGER,
+        media_type TEXT CHECK(media_type IN ('movie','series') OR media_type IS NULL),
+        tmdb_season INTEGER,
+        episode_offset INTEGER,
+        source TEXT NOT NULL,
+        verified INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS id_map_anilist_idx ON id_map(anilist_id);
+    CREATE INDEX IF NOT EXISTS id_map_tmdb_idx ON id_map(tmdb_id, media_type, tmdb_season);
+
+    CREATE TABLE IF NOT EXISTS anime_episode_cache (
+        anilist_id INTEGER PRIMARY KEY,
+        payload_json TEXT NOT NULL,
+        fetched_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS anime_dataset_state (
+        source TEXT PRIMARY KEY,
+        etag TEXT,
+        synced_at INTEGER NOT NULL
+    );
+    "#,
+];
+
+const USER_MIGRATIONS: &[&str] = &[
+    r#"
     CREATE TABLE IF NOT EXISTS user_library (
         title_id INTEGER PRIMARY KEY,
         state TEXT NOT NULL CHECK(state IN ('watchlist','watched','favourite')),
@@ -125,7 +198,18 @@ const USER_MIGRATIONS: &[&str] = &[r#"
         updated_at INTEGER NOT NULL,
         PRIMARY KEY(title_id, season, episode)
     );
-    "#];
+    "#,
+    r#"
+    CREATE TABLE IF NOT EXISTS anime_overrides (
+        anilist_id INTEGER PRIMARY KEY,
+        tmdb_id INTEGER NOT NULL,
+        media_type TEXT NOT NULL CHECK(media_type IN ('movie','series')),
+        tmdb_season INTEGER,
+        note TEXT,
+        updated_at INTEGER NOT NULL
+    );
+    "#,
+];
 
 pub fn migrate_cache_db(conn: &Connection) -> Result<()> {
     run_ladder(conn, CACHE_MIGRATIONS)
@@ -151,4 +235,65 @@ fn run_ladder(conn: &Connection, steps: &[&str]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::Connection;
+
+    use super::migrate_cache_db;
+
+    #[test]
+    fn adds_anime_tables_when_upgrading_cache_version_three() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch("PRAGMA user_version = 3;")
+            .unwrap();
+
+        migrate_cache_db(&connection).unwrap();
+
+        assert_table_exists(&connection, "anime_dataset_state");
+        assert_table_exists(&connection, "id_map");
+        assert_table_exists(&connection, "anime_episode_cache");
+        let version: i64 = connection
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 5);
+    }
+
+    #[test]
+    fn repairs_anime_tables_when_upgrading_cache_version_four() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(
+                "PRAGMA user_version = 4;
+                 CREATE TABLE anime_dataset_state (
+                     source TEXT PRIMARY KEY,
+                     etag TEXT,
+                     synced_at INTEGER NOT NULL
+                 );",
+            )
+            .unwrap();
+
+        migrate_cache_db(&connection).unwrap();
+
+        assert_table_exists(&connection, "anime_dataset_state");
+        assert_table_exists(&connection, "id_map");
+        assert_table_exists(&connection, "anime_episode_cache");
+        let version: i64 = connection
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 5);
+    }
+
+    fn assert_table_exists(connection: &Connection, table: &str) {
+        let exists: bool = connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+                [table],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(exists, "expected table {table} to exist");
+    }
 }
