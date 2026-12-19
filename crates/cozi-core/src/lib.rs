@@ -16,7 +16,9 @@ pub use error::{EngineError, Result};
 pub use media::{
     AnimeEpisodeMapping, AnimeIdMapping, AnimeMediaType, AnimeMetadata, AnimeOverride,
     CatalogSection, EpisodeSummary, ExternalRating, Genre, MediaId, MediaItem, MediaKind,
-    PersonCredit, ProviderId, ProviderRef, Shelf, ShelfKey, StreamFormat, StreamSource,
-    TitleDetails, TitleId, TitleSummary, VideoLink, WatchProvider, WatchProviderSummary,
+    OnboardingContentType, OnboardingMediaId, OnboardingPerson, OnboardingPrefetchStep,
+    OnboardingProfile, OnboardingTitle, PersonCredit, ProviderId, ProviderRef, Shelf, ShelfKey,
+    StreamFormat, StreamSource, TitleDetails, TitleId, TitleSummary, VideoLink, WatchProvider,
+    WatchProviderSummary,
 };
 pub use playback::{PlaybackState, PlaybackStatus, TrackInfo};

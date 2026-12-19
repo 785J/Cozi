@@ -8,8 +8,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use cozi_core::{
-    AnimeIdMapping, AnimeMediaType, AnimeOverride, EngineError, Freshness, MediaKind, ProviderId,
-    Result, Shelf, ShelfKey, TitleDetails, TitleId, TitleSummary,
+    AnimeIdMapping, AnimeMediaType, AnimeOverride, EngineError, Freshness, MediaKind,
+    OnboardingMediaId, OnboardingProfile, OnboardingTitle, ProviderId, Result, Shelf, ShelfKey,
+    TitleDetails, TitleId, TitleSummary,
 };
 use directories::ProjectDirs;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -98,6 +99,152 @@ impl Store {
 
     pub fn paths(&self) -> &StoragePaths {
         &self.paths
+    }
+
+    pub fn load_onboarding_profile(&self) -> Result<Option<OnboardingProfile>> {
+        let conn = self
+            .user_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("user lock poisoned".into()))?;
+        let payload: Option<String> = conn
+            .query_row(
+                "SELECT profile_json FROM onboarding_profile WHERE profile_id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|error| EngineError::Storage(error.to_string()))?;
+        payload
+            .map(|payload| {
+                serde_json::from_str(&payload).map_err(|error| {
+                    EngineError::Storage(format!("decode onboarding profile: {error}"))
+                })
+            })
+            .transpose()
+    }
+
+    pub fn save_onboarding_profile(&self, profile: &OnboardingProfile) -> Result<()> {
+        let payload = serde_json::to_string(profile)
+            .map_err(|error| EngineError::Storage(format!("encode onboarding profile: {error}")))?;
+        let conn = self
+            .user_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("user lock poisoned".into()))?;
+        let now = now_unix();
+        conn.execute(
+            "INSERT INTO onboarding_profile (profile_id, profile_json, completed_at, updated_at)
+             VALUES (1, ?1, ?2, ?3)
+             ON CONFLICT(profile_id) DO UPDATE SET profile_json = excluded.profile_json,
+                 completed_at = excluded.completed_at, updated_at = excluded.updated_at",
+            params![payload, profile.completed.then_some(now), now],
+        )
+        .map_err(|error| EngineError::Storage(error.to_string()))?;
+        Ok(())
+    }
+
+    pub fn finish_onboarding(
+        &self,
+        profile: &OnboardingProfile,
+        seeds: &[OnboardingTitle],
+    ) -> Result<()> {
+        let mut completed_profile = profile.clone();
+        completed_profile.completed = true;
+        completed_profile.seed_media_ids = seeds
+            .iter()
+            .map(|seed| OnboardingMediaId {
+                id: seed.id,
+                media_type: seed.media_type,
+            })
+            .collect();
+        let payload = serde_json::to_string(&completed_profile)
+            .map_err(|error| EngineError::Storage(format!("encode onboarding profile: {error}")))?;
+        let mut conn = self
+            .user_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("user lock poisoned".into()))?;
+        let tx = conn
+            .transaction()
+            .map_err(|error| EngineError::Storage(error.to_string()))?;
+        let now = now_unix();
+        tx.execute(
+            "INSERT INTO onboarding_profile (profile_id, profile_json, completed_at, updated_at)
+             VALUES (1, ?1, ?2, ?2)
+             ON CONFLICT(profile_id) DO UPDATE SET profile_json = excluded.profile_json,
+                 completed_at = excluded.completed_at, updated_at = excluded.updated_at",
+            params![payload, now],
+        )
+        .map_err(|error| EngineError::Storage(error.to_string()))?;
+        tx.execute("DELETE FROM onboarding_seed_titles", [])
+            .map_err(|error| EngineError::Storage(error.to_string()))?;
+        for seed in seeds {
+            let kind = seed.media_type.as_db_str();
+            let genres = serde_json::to_string(&seed.genre_ids)
+                .map_err(|error| EngineError::Storage(format!("encode seed genres: {error}")))?;
+            tx.execute(
+                "INSERT INTO onboarding_seed_titles
+                 (media_id, media_type, title, genres_json, language, year, poster_path, vote_average, outside_preferences, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    seed.id,
+                    kind,
+                    seed.title,
+                    genres,
+                    seed.original_language,
+                    seed.year.map(i64::from),
+                    seed.poster_path,
+                    seed.vote_average,
+                    seed.outside_preferences,
+                    now,
+                ],
+            )
+            .map_err(|error| EngineError::Storage(error.to_string()))?;
+        }
+        tx.commit()
+            .map_err(|error| EngineError::Storage(error.to_string()))
+    }
+
+    pub fn load_onboarding_seed_titles(&self) -> Result<Vec<OnboardingTitle>> {
+        let conn = self
+            .user_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("user lock poisoned".into()))?;
+        let mut statement = conn
+            .prepare(
+                "SELECT media_id, media_type, title, genres_json, language, year, poster_path, vote_average
+                 , outside_preferences FROM onboarding_seed_titles ORDER BY created_at, title",
+            )
+            .map_err(|error| EngineError::Storage(error.to_string()))?;
+        let rows = statement
+            .query_map([], |row| {
+                let media_type: String = row.get(1)?;
+                let genre_json: String = row.get(3)?;
+                let genres = serde_json::from_str(&genre_json).map_err(|error| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        3,
+                        rusqlite::types::Type::Text,
+                        Box::new(error),
+                    )
+                })?;
+                let year: Option<i64> = row.get(5)?;
+                Ok(OnboardingTitle {
+                    id: row.get(0)?,
+                    media_type: if media_type == "movie" {
+                        MediaKind::Movie
+                    } else {
+                        MediaKind::Series
+                    },
+                    title: row.get(2)?,
+                    genre_ids: genres,
+                    original_language: row.get(4)?,
+                    year: year.and_then(|value| u16::try_from(value).ok()),
+                    poster_path: row.get(6)?,
+                    vote_average: row.get(7)?,
+                    outside_preferences: row.get(8)?,
+                })
+            })
+            .map_err(|error| EngineError::Storage(error.to_string()))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|error| EngineError::Storage(error.to_string()))
     }
 
     fn open_with_recovery(path: &Path, disposable: bool) -> Result<Connection> {

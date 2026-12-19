@@ -4,8 +4,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cozi_core::{
-    Command, EngineConfig, Event, Freshness, Genre, ImageKey, ImageKind, MediaKind, RequestId,
-    Shelf, TitleDetails, TitleId, TitleSummary, WatchProviderSummary,
+    Command, EngineConfig, Event, Freshness, Genre, ImageKey, ImageKind, MediaKind,
+    OnboardingContentType, OnboardingMediaId, OnboardingPerson, OnboardingPrefetchStep,
+    OnboardingProfile, OnboardingTitle, RequestId, Shelf, TitleDetails, TitleId, TitleSummary,
+    WatchProviderSummary,
 };
 use cozi_engine::{Engine, EngineHandle};
 use cozi_ui::bitmap_to_slint_image_sized;
@@ -60,8 +62,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         engine,
         handle.clone(),
     )));
-    controller.borrow_mut().refresh_home();
-    controller.borrow_mut().request_watch_providers();
+    controller.borrow_mut().request_onboarding_profile();
     controller.borrow_mut().sync(&ui);
 
     connect_callbacks(&ui, &controller);
@@ -315,6 +316,131 @@ fn connect_callbacks(ui: &MainWindow, controller: &Rc<std::cell::RefCell<AppStat
         if let Err(error) = slint::quit_event_loop() {
             tracing::error!(%error, "failed to quit Slint event loop");
         }
+    });
+
+    connect_onboarding_callbacks(ui, controller);
+}
+
+fn connect_onboarding_callbacks(ui: &MainWindow, controller: &Rc<std::cell::RefCell<AppState>>) {
+    let controller_for_edit = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_edit_onboarding_requested(move || {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_edit.borrow_mut();
+        controller.start_onboarding();
+        controller.sync(&ui);
+    });
+
+    let controller_for_country = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_onboarding_country_selected(move |country| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_country.borrow_mut();
+        controller.set_onboarding_country(country.to_string());
+        controller.sync(&ui);
+    });
+
+    let controller_for_language = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_onboarding_language_toggled(move |language| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_language.borrow_mut();
+        controller.toggle_onboarding_language(language.to_string());
+        controller.sync(&ui);
+    });
+
+    let controller_for_content_type = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_onboarding_content_type_toggled(move |content_type| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_content_type.borrow_mut();
+        controller.toggle_onboarding_content_type(&content_type);
+        controller.sync(&ui);
+    });
+
+    let controller_for_genre = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_onboarding_genre_toggled(move |genre| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_genre.borrow_mut();
+        controller.toggle_onboarding_genre(genre.to_string());
+        controller.sync(&ui);
+    });
+
+    let controller_for_person = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_onboarding_person_toggled(move |person_id| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_person.borrow_mut();
+        controller.toggle_onboarding_person(&person_id);
+        controller.sync(&ui);
+    });
+
+    let controller_for_title = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_onboarding_title_toggled(move |title_id, media_type| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_title.borrow_mut();
+        controller.toggle_onboarding_title(&title_id, &media_type);
+        controller.sync(&ui);
+    });
+
+    let controller_for_search = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_onboarding_person_search_requested(move |query| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_search.borrow_mut();
+        controller.search_onboarding_people(query.to_string());
+        controller.sync(&ui);
+    });
+
+    let controller_for_back = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_onboarding_back_requested(move || {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_back.borrow_mut();
+        controller.back_onboarding();
+        controller.sync(&ui);
+    });
+
+    let controller_for_skip = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_onboarding_skip_requested(move || {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_skip.borrow_mut();
+        controller.skip_onboarding_step();
+        controller.sync(&ui);
+    });
+
+    let controller_for_next = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_onboarding_next_requested(move || {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_next.borrow_mut();
+        controller.advance_onboarding();
+        controller.sync(&ui);
     });
 }
 
@@ -776,6 +902,19 @@ struct AppState {
     selected_watch_provider: Option<WatchProviderSummary>,
     provider_catalog_request: Option<RequestId>,
     provider_shelves: Vec<Shelf>,
+    onboarding_profile: OnboardingProfile,
+    onboarding_profile_request: Option<RequestId>,
+    onboarding_save_request: Option<RequestId>,
+    onboarding_finish_request: Option<RequestId>,
+    onboarding_prefetch_request: Option<RequestId>,
+    onboarding_search_request: Option<RequestId>,
+    onboarding_step: i32,
+    onboarding_people: Vec<OnboardingPerson>,
+    onboarding_search_people: Vec<OnboardingPerson>,
+    onboarding_titles: Vec<OnboardingTitle>,
+    onboarding_loading: bool,
+    onboarding_error: Option<String>,
+    onboarding_search_query: String,
     active_page: String,
     images: ImageCache,
     requested_images: HashSet<ImageKey>,
@@ -824,7 +963,24 @@ impl AppState {
             selected_watch_provider: None,
             provider_catalog_request: None,
             provider_shelves: Vec::new(),
-            active_page: "Home".to_string(),
+            onboarding_profile: OnboardingProfile {
+                country: detected_locale_country(),
+                languages: vec![detected_locale_language()],
+                ..OnboardingProfile::default()
+            },
+            onboarding_profile_request: None,
+            onboarding_save_request: None,
+            onboarding_finish_request: None,
+            onboarding_prefetch_request: None,
+            onboarding_search_request: None,
+            onboarding_step: 0,
+            onboarding_people: Vec::new(),
+            onboarding_search_people: Vec::new(),
+            onboarding_titles: Vec::new(),
+            onboarding_loading: false,
+            onboarding_error: None,
+            onboarding_search_query: String::new(),
+            active_page: "Onboarding".to_string(),
             images: ImageCache::default(),
             requested_images: HashSet::new(),
             title_details: HashMap::new(),
@@ -869,7 +1025,7 @@ impl AppState {
         {
             self.home_request = None;
         }
-        if let Event::Error { request_id, .. } = &event {
+        if let Event::Error { request_id, error } = &event {
             if self.home_request == Some(*request_id) {
                 self.home_request = None;
             }
@@ -899,6 +1055,25 @@ impl AppState {
             }
             if self.search_request == Some(*request_id) {
                 self.search_loading = false;
+            }
+            let message = format!("{error} — {}", error.user_action());
+            if self.onboarding_profile_request == Some(*request_id) {
+                self.onboarding_profile_request = None;
+                self.onboarding_error = Some(message.clone());
+            }
+            if self.onboarding_save_request == Some(*request_id) {
+                self.onboarding_save_request = None;
+            }
+            if self.onboarding_finish_request == Some(*request_id) {
+                self.onboarding_finish_request = None;
+                self.onboarding_profile.completed = false;
+                self.onboarding_error = Some(message.clone());
+            }
+            if self.onboarding_prefetch_request == Some(*request_id)
+                || self.onboarding_search_request == Some(*request_id)
+            {
+                self.onboarding_loading = false;
+                self.onboarding_error = Some(message);
             }
         }
         if let Event::Error { request_id, .. } = &event
@@ -985,6 +1160,79 @@ impl AppState {
                         self.provider_catalog_request = None;
                     }
                     self.provider_shelves = shelves.to_vec();
+                    return true;
+                }
+                false
+            }
+            Event::OnboardingProfileLoaded {
+                request_id,
+                profile,
+            } => {
+                if self.onboarding_profile_request == Some(request_id) {
+                    self.onboarding_profile_request = None;
+                    self.onboarding_profile = profile.unwrap_or_else(|| OnboardingProfile {
+                        country: detected_locale_country(),
+                        languages: vec![detected_locale_language()],
+                        ..OnboardingProfile::default()
+                    });
+                    if self.onboarding_profile.completed {
+                        self.active_page = "Home".into();
+                        self.refresh_home();
+                        self.request_watch_providers();
+                    } else {
+                        self.active_page = "Onboarding".into();
+                        self.request_onboarding_prefetch(OnboardingPrefetchStep::People);
+                    }
+                    return true;
+                }
+                false
+            }
+            Event::OnboardingProfileSaved {
+                request_id,
+                completed,
+            } => {
+                if self.onboarding_finish_request == Some(request_id) {
+                    self.onboarding_finish_request = None;
+                    if completed {
+                        self.onboarding_profile.completed = true;
+                        self.active_page = "Home".into();
+                        self.refresh_home();
+                        self.request_watch_providers();
+                    }
+                    return true;
+                }
+                if self.onboarding_save_request == Some(request_id) {
+                    self.onboarding_save_request = None;
+                    return true;
+                }
+                false
+            }
+            Event::OnboardingPeopleLoaded { request_id, people } => {
+                if self.onboarding_prefetch_request == Some(request_id) {
+                    self.onboarding_prefetch_request = None;
+                    self.onboarding_loading = false;
+                    self.onboarding_people = people.to_vec();
+                    self.onboarding_error = None;
+                    return true;
+                }
+                false
+            }
+            Event::OnboardingTitlesLoaded { request_id, titles } => {
+                if self.onboarding_prefetch_request == Some(request_id) {
+                    self.onboarding_prefetch_request = None;
+                    self.onboarding_loading = false;
+                    self.onboarding_titles = titles.to_vec();
+                    self.onboarding_error = None;
+                    return true;
+                }
+                false
+            }
+            Event::OnboardingPeopleSearchResults { request_id, people } => {
+                if self.onboarding_search_request == Some(request_id) {
+                    self.onboarding_search_request = None;
+                    self.onboarding_loading = false;
+                    self.onboarding_search_people = people.to_vec();
+                    self.onboarding_error = None;
                     return true;
                 }
                 false
@@ -1396,6 +1644,89 @@ impl AppState {
         };
         ui.set_selected_genre(selected_genre.into());
         ui.set_genres(ModelRc::new(VecModel::from(self.genre_options())));
+        ui.set_onboarding_step(self.onboarding_step);
+        ui.set_onboarding_countries(ModelRc::new(VecModel::from(onboarding_country_choices(
+            &self.onboarding_profile.country,
+        ))));
+        ui.set_onboarding_languages(ModelRc::new(VecModel::from(onboarding_language_choices(
+            &self.onboarding_profile.languages,
+        ))));
+        ui.set_onboarding_content_types(ModelRc::new(VecModel::from(onboarding_content_choices(
+            &self.onboarding_profile.content_types,
+        ))));
+        ui.set_onboarding_genres(ModelRc::new(VecModel::from(onboarding_genre_choices(
+            &self.onboarding_profile.favorite_genres,
+        ))));
+
+        let suggested_person_models = self
+            .onboarding_people
+            .iter()
+            .map(|person| OnboardingPersonOption {
+                id: person.id.to_string().into(),
+                name: person.name.clone().into(),
+                department: person.department.clone().into(),
+                width: ((person.name.chars().count() as f32 * 8.0) + 30.0)
+                    .clamp(150.0, 250.0)
+                    .into(),
+                selected: self
+                    .onboarding_profile
+                    .favorite_person_ids
+                    .contains(&person.id),
+            })
+            .collect::<Vec<_>>();
+        let search_person_models = self
+            .onboarding_search_people
+            .iter()
+            .map(|person| OnboardingPersonOption {
+                id: person.id.to_string().into(),
+                name: person.name.clone().into(),
+                department: person.department.clone().into(),
+                width: ((person.name.chars().count() as f32 * 8.0) + 30.0)
+                    .clamp(150.0, 250.0)
+                    .into(),
+                selected: self
+                    .onboarding_profile
+                    .favorite_person_ids
+                    .contains(&person.id),
+            })
+            .collect::<Vec<_>>();
+        let title_models = self
+            .onboarding_titles
+            .iter()
+            .map(|title| {
+                let selected = self
+                    .onboarding_profile
+                    .seed_media_ids
+                    .iter()
+                    .any(|id| id.id == title.id && id.media_type == title.media_type);
+                let detail = [
+                    title.year.map(|year| year.to_string()),
+                    title.original_language.clone(),
+                    title.vote_average.map(|rating| format!("{rating:.1}")),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("  ·  ");
+                OnboardingTitleOption {
+                    id: title.id.to_string().into(),
+                    media_type: title.media_type.as_db_str().into(),
+                    title: title.title.clone().into(),
+                    width: ((title.title.chars().count() as f32 * 8.0) + 28.0)
+                        .clamp(210.0, 300.0)
+                        .into(),
+                    detail: detail.into(),
+                    selected,
+                    outside_preferences: title.outside_preferences,
+                }
+            })
+            .collect::<Vec<_>>();
+        ui.set_onboarding_people(ModelRc::new(VecModel::from(suggested_person_models)));
+        ui.set_onboarding_search_people(ModelRc::new(VecModel::from(search_person_models)));
+        ui.set_onboarding_titles(ModelRc::new(VecModel::from(title_models)));
+        ui.set_onboarding_search_query(self.onboarding_search_query.clone().into());
+        ui.set_onboarding_loading(self.onboarding_loading);
+        ui.set_onboarding_error(self.onboarding_error.clone().unwrap_or_default().into());
         ui.set_dark_mode(self.system_dark);
         ui.set_follows_system(self.follows_system);
         ui.set_landscape_cards(self.landscape_cards);
@@ -1593,6 +1924,261 @@ impl AppState {
         }
 
         pages::shelves(&self.active_page, &self.home.shelves)
+    }
+
+    fn request_onboarding_profile(&mut self) {
+        let request_id = self.next_request_id();
+        self.onboarding_profile_request = Some(request_id);
+        if let Err(error) = self
+            .handle
+            .send(Command::LoadOnboardingProfile { request_id })
+        {
+            self.onboarding_profile_request = None;
+            self.onboarding_error = Some(format!("Could not load preferences: {error}"));
+        }
+    }
+
+    fn start_onboarding(&mut self) {
+        self.onboarding_step = 0;
+        self.active_page = "Onboarding".into();
+        self.onboarding_profile.completed = false;
+        self.onboarding_error = None;
+        self.save_onboarding_profile();
+        if self.onboarding_people.is_empty() {
+            self.request_onboarding_prefetch(OnboardingPrefetchStep::People);
+        }
+    }
+
+    fn set_onboarding_country(&mut self, country: String) {
+        if self.onboarding_profile.country == country {
+            return;
+        }
+        self.onboarding_profile.country = country;
+        self.onboarding_preferences_changed(OnboardingPrefetchStep::People);
+    }
+
+    fn toggle_onboarding_language(&mut self, language: String) {
+        let languages = &mut self.onboarding_profile.languages;
+        if languages.iter().any(|selected| selected == &language) {
+            if languages.len() == 1 {
+                return;
+            }
+            languages.retain(|selected| selected != &language);
+        } else {
+            languages.push(language);
+        }
+        self.onboarding_preferences_changed(OnboardingPrefetchStep::People);
+    }
+
+    fn toggle_onboarding_content_type(&mut self, content_type: &str) {
+        let parsed = match content_type {
+            "movies" => OnboardingContentType::Movies,
+            "tv_shows" => OnboardingContentType::TvShows,
+            "anime" => OnboardingContentType::Anime,
+            _ => return,
+        };
+        let selected = &mut self.onboarding_profile.content_types;
+        if selected.contains(&parsed) {
+            if selected.len() == 1 {
+                return;
+            }
+            selected.retain(|item| *item != parsed);
+        } else {
+            selected.push(parsed);
+        }
+        self.onboarding_preferences_changed(OnboardingPrefetchStep::People);
+    }
+
+    fn toggle_onboarding_genre(&mut self, genre: String) {
+        let genres = &mut self.onboarding_profile.favorite_genres;
+        if genres.iter().any(|selected| selected == &genre) {
+            genres.retain(|selected| selected != &genre);
+        } else {
+            genres.push(genre);
+        }
+        self.onboarding_preferences_changed(OnboardingPrefetchStep::Titles);
+    }
+
+    fn toggle_onboarding_person(&mut self, person_id: &str) {
+        let Ok(person_id) = person_id.parse::<i64>() else {
+            return;
+        };
+        let people = &mut self.onboarding_profile.favorite_person_ids;
+        if people.contains(&person_id) {
+            people.retain(|selected| *selected != person_id);
+        } else {
+            people.push(person_id);
+        }
+        self.onboarding_preferences_changed(OnboardingPrefetchStep::Titles);
+    }
+
+    fn toggle_onboarding_title(&mut self, title_id: &str, media_type: &str) {
+        let (Ok(id), media_type) = (
+            title_id.parse::<i64>(),
+            match media_type {
+                "movie" => Some(MediaKind::Movie),
+                "tv" => Some(MediaKind::Series),
+                _ => None,
+            },
+        ) else {
+            return;
+        };
+        let Some(media_type) = media_type else {
+            return;
+        };
+        let selected = &mut self.onboarding_profile.seed_media_ids;
+        if selected
+            .iter()
+            .any(|selected| selected.id == id && selected.media_type == media_type)
+        {
+            selected.retain(|selected| selected.id != id || selected.media_type != media_type);
+        } else {
+            selected.push(OnboardingMediaId { id, media_type });
+        }
+        self.save_onboarding_profile();
+    }
+
+    fn search_onboarding_people(&mut self, query: String) {
+        let query = query.trim().to_string();
+        if query.chars().count() < 2 {
+            self.onboarding_search_people.clear();
+            self.onboarding_search_query = query;
+            return;
+        }
+        self.onboarding_search_query = query.clone();
+        self.onboarding_search_people.clear();
+        self.onboarding_loading = true;
+        self.onboarding_error = None;
+        let request_id = self.next_request_id();
+        self.onboarding_search_request = Some(request_id);
+        if let Err(error) = self.handle.send(Command::SearchOnboardingPeople {
+            request_id,
+            query,
+            language: self
+                .onboarding_profile
+                .languages
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "en".into()),
+            country: self.onboarding_profile.country.clone(),
+        }) {
+            self.onboarding_search_request = None;
+            self.onboarding_loading = false;
+            self.onboarding_error = Some(format!("Could not search people: {error}"));
+        }
+    }
+
+    fn back_onboarding(&mut self) {
+        self.onboarding_step = self.onboarding_step.saturating_sub(1).max(0);
+        self.onboarding_error = None;
+        self.save_onboarding_profile();
+    }
+
+    fn skip_onboarding_step(&mut self) {
+        if self.onboarding_step >= 3 {
+            self.finish_onboarding(true);
+        } else {
+            self.advance_onboarding_step();
+        }
+    }
+
+    fn advance_onboarding(&mut self) {
+        if self.onboarding_step >= 3 {
+            self.finish_onboarding(false);
+        } else {
+            self.advance_onboarding_step();
+        }
+    }
+
+    fn advance_onboarding_step(&mut self) {
+        self.onboarding_step = (self.onboarding_step + 1).min(3);
+        self.onboarding_error = None;
+        self.save_onboarding_profile();
+        if self.onboarding_step == 2 && self.onboarding_people.is_empty() {
+            self.request_onboarding_prefetch(OnboardingPrefetchStep::People);
+        } else if self.onboarding_step == 3 && self.onboarding_titles.is_empty() {
+            self.request_onboarding_prefetch(OnboardingPrefetchStep::Titles);
+        }
+    }
+
+    fn finish_onboarding(&mut self, skipped: bool) {
+        if !skipped && self.onboarding_profile.seed_media_ids.len() < 3 {
+            self.onboarding_error =
+                Some("Choose at least 3 titles, or use Skip to finish without picks.".into());
+            return;
+        }
+        let selected_seeds = if skipped {
+            Vec::new()
+        } else {
+            self.onboarding_titles
+                .iter()
+                .filter(|title| {
+                    self.onboarding_profile
+                        .seed_media_ids
+                        .iter()
+                        .any(|selected| {
+                            selected.id == title.id && selected.media_type == title.media_type
+                        })
+                })
+                .cloned()
+                .collect()
+        };
+        self.onboarding_profile.seed_media_ids = selected_seeds
+            .iter()
+            .map(|title| OnboardingMediaId {
+                id: title.id,
+                media_type: title.media_type,
+            })
+            .collect();
+        self.onboarding_profile.completed = true;
+        let request_id = self.next_request_id();
+        self.onboarding_finish_request = Some(request_id);
+        self.onboarding_error = None;
+        if let Err(error) = self.handle.send(Command::FinishOnboarding {
+            request_id,
+            profile: self.onboarding_profile.clone(),
+            seeds: selected_seeds,
+        }) {
+            self.onboarding_finish_request = None;
+            self.onboarding_profile.completed = false;
+            self.onboarding_error = Some(format!("Could not save preferences: {error}"));
+        }
+    }
+
+    fn onboarding_preferences_changed(&mut self, step: OnboardingPrefetchStep) {
+        self.onboarding_profile.completed = false;
+        self.onboarding_profile.seed_media_ids.clear();
+        self.onboarding_titles.clear();
+        self.save_onboarding_profile();
+        self.request_onboarding_prefetch(step);
+    }
+
+    fn save_onboarding_profile(&mut self) {
+        let request_id = self.next_request_id();
+        self.onboarding_save_request = Some(request_id);
+        if let Err(error) = self.handle.send(Command::SaveOnboardingProfile {
+            request_id,
+            profile: self.onboarding_profile.clone(),
+        }) {
+            self.onboarding_save_request = None;
+            tracing::warn!(%error, "could not save onboarding preferences");
+        }
+    }
+
+    fn request_onboarding_prefetch(&mut self, step: OnboardingPrefetchStep) {
+        let request_id = self.next_request_id();
+        self.onboarding_prefetch_request = Some(request_id);
+        self.onboarding_loading = true;
+        self.onboarding_error = None;
+        if let Err(error) = self.handle.send(Command::PrefetchOnboarding {
+            request_id,
+            profile: self.onboarding_profile.clone(),
+            step,
+        }) {
+            self.onboarding_prefetch_request = None;
+            self.onboarding_loading = false;
+            self.onboarding_error = Some(format!("Could not load suggestions: {error}"));
+        }
     }
 
     fn request_watch_providers(&mut self) {
@@ -2003,6 +2589,169 @@ impl ImageCache {
         self.order.retain(|key| keep(key));
         self.bytes = self.sizes.values().sum();
     }
+}
+
+fn onboarding_country_choices(selected: &str) -> Vec<OnboardingChoice> {
+    const COUNTRIES: [(&str, &str); 17] = [
+        ("US", "United States"),
+        ("GB", "United Kingdom"),
+        ("CA", "Canada"),
+        ("AU", "Australia"),
+        ("IN", "India"),
+        ("JP", "Japan"),
+        ("KR", "South Korea"),
+        ("BR", "Brazil"),
+        ("MX", "Mexico"),
+        ("ES", "Spain"),
+        ("FR", "France"),
+        ("DE", "Germany"),
+        ("IT", "Italy"),
+        ("NL", "Netherlands"),
+        ("SE", "Sweden"),
+        ("NZ", "New Zealand"),
+        ("ZA", "South Africa"),
+    ];
+    let mut choices = COUNTRIES
+        .iter()
+        .map(|(code, name)| OnboardingChoice {
+            id: (*code).into(),
+            label: (*name).into(),
+            width: ((name.chars().count() as f32 * 7.0) + 28.0)
+                .max(76.0)
+                .into(),
+            selected: *code == selected,
+        })
+        .collect::<Vec<_>>();
+    if !COUNTRIES.iter().any(|(code, _)| *code == selected) && !selected.is_empty() {
+        choices.insert(
+            0,
+            OnboardingChoice {
+                id: selected.into(),
+                label: format!("Other ({selected})").into(),
+                width: 108.0_f32.into(),
+                selected: true,
+            },
+        );
+    }
+    choices
+}
+
+fn onboarding_language_choices(selected: &[String]) -> Vec<OnboardingChoice> {
+    const LANGUAGES: [(&str, &str); 17] = [
+        ("en", "English"),
+        ("hi", "Hindi"),
+        ("ja", "Japanese"),
+        ("ko", "Korean"),
+        ("ta", "Tamil"),
+        ("es", "Spanish"),
+        ("fr", "French"),
+        ("de", "German"),
+        ("it", "Italian"),
+        ("pt", "Portuguese"),
+        ("zh", "Chinese"),
+        ("ar", "Arabic"),
+        ("ru", "Russian"),
+        ("tr", "Turkish"),
+        ("th", "Thai"),
+        ("te", "Telugu"),
+        ("ml", "Malayalam"),
+    ];
+    let mut choices = LANGUAGES
+        .iter()
+        .map(|(code, name)| OnboardingChoice {
+            id: (*code).into(),
+            label: (*name).into(),
+            width: ((name.chars().count() as f32 * 7.0) + 28.0)
+                .max(72.0)
+                .into(),
+            selected: selected.iter().any(|language| language == code),
+        })
+        .collect::<Vec<_>>();
+    for language in selected {
+        if !LANGUAGES.iter().any(|(code, _)| *code == language) {
+            choices.push(OnboardingChoice {
+                id: language.clone().into(),
+                label: language.to_uppercase().into(),
+                width: 72.0_f32.into(),
+                selected: true,
+            });
+        }
+    }
+    choices
+}
+
+fn onboarding_content_choices(selected: &[OnboardingContentType]) -> Vec<OnboardingChoice> {
+    [
+        ("movies", "Movies", OnboardingContentType::Movies),
+        ("tv_shows", "TV Shows", OnboardingContentType::TvShows),
+        ("anime", "Anime", OnboardingContentType::Anime),
+    ]
+    .into_iter()
+    .map(|(id, label, kind)| OnboardingChoice {
+        id: id.into(),
+        label: label.into(),
+        width: ((label.chars().count() as f32 * 7.0) + 28.0).into(),
+        selected: selected.contains(&kind),
+    })
+    .collect()
+}
+
+fn onboarding_genre_choices(selected: &[String]) -> Vec<OnboardingChoice> {
+    const GENRES: [&str; 12] = [
+        "Action",
+        "Adventure",
+        "Animation",
+        "Comedy",
+        "Crime",
+        "Documentary",
+        "Drama",
+        "Fantasy",
+        "Horror",
+        "Mystery",
+        "Romance",
+        "Science Fiction",
+    ];
+    GENRES
+        .into_iter()
+        .map(|genre| OnboardingChoice {
+            id: genre.into(),
+            label: genre.into(),
+            width: ((genre.chars().count() as f32 * 7.0) + 28.0)
+                .max(74.0)
+                .into(),
+            selected: selected.iter().any(|selected| selected == genre),
+        })
+        .collect()
+}
+
+fn detected_locale_country() -> String {
+    detected_locale_parts().1
+}
+
+fn detected_locale_language() -> String {
+    detected_locale_parts().0
+}
+
+fn detected_locale_parts() -> (String, String) {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .find(|value| !value.is_empty())
+        .unwrap_or_else(|| "en_US".into());
+    let locale = locale.split(':').next().unwrap_or(&locale);
+    let normalized = locale.replace('-', "_");
+    let mut parts = normalized.split(['_', '.']);
+    let language = parts
+        .next()
+        .filter(|part| part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_alphabetic()))
+        .unwrap_or("en")
+        .to_ascii_lowercase();
+    let country = parts
+        .next()
+        .filter(|part| part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_alphabetic()))
+        .unwrap_or("US")
+        .to_ascii_uppercase();
+    (language, country)
 }
 
 fn image_key(item: &TitleSummary, kind: ImageKind, size_bucket: &str) -> Option<ImageKey> {

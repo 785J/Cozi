@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use crate::error::EngineError;
 use crate::media::{
-    Genre, MediaKind, ProviderId, Shelf, TitleDetails, TitleId, TitleSummary, WatchProviderSummary,
+    Genre, MediaKind, OnboardingPerson, OnboardingPrefetchStep, OnboardingProfile, OnboardingTitle,
+    ProviderId, Shelf, TitleDetails, TitleId, TitleSummary, WatchProviderSummary,
 };
 
 /// Monotonic request ID for UI supersession (prevents stale results overwriting newer ones).
@@ -104,6 +105,29 @@ pub enum Command {
     LoadHome {
         request_id: RequestId,
     },
+    LoadOnboardingProfile {
+        request_id: RequestId,
+    },
+    SaveOnboardingProfile {
+        request_id: RequestId,
+        profile: OnboardingProfile,
+    },
+    FinishOnboarding {
+        request_id: RequestId,
+        profile: OnboardingProfile,
+        seeds: Vec<OnboardingTitle>,
+    },
+    PrefetchOnboarding {
+        request_id: RequestId,
+        profile: OnboardingProfile,
+        step: OnboardingPrefetchStep,
+    },
+    SearchOnboardingPeople {
+        request_id: RequestId,
+        query: String,
+        language: String,
+        country: String,
+    },
     LoadWatchProviders {
         request_id: RequestId,
     },
@@ -185,6 +209,26 @@ pub enum Event {
         provider_id: u32,
         shelves: Arc<[Shelf]>,
         freshness: Freshness,
+    },
+    OnboardingProfileLoaded {
+        request_id: RequestId,
+        profile: Option<OnboardingProfile>,
+    },
+    OnboardingProfileSaved {
+        request_id: RequestId,
+        completed: bool,
+    },
+    OnboardingPeopleLoaded {
+        request_id: RequestId,
+        people: Arc<[OnboardingPerson]>,
+    },
+    OnboardingTitlesLoaded {
+        request_id: RequestId,
+        titles: Arc<[OnboardingTitle]>,
+    },
+    OnboardingPeopleSearchResults {
+        request_id: RequestId,
+        people: Arc<[OnboardingPerson]>,
     },
     Home {
         request_id: RequestId,

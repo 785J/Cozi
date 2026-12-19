@@ -209,6 +209,28 @@ const USER_MIGRATIONS: &[&str] = &[
         updated_at INTEGER NOT NULL
     );
     "#,
+    r#"
+    CREATE TABLE IF NOT EXISTS onboarding_profile (
+        profile_id INTEGER PRIMARY KEY CHECK(profile_id = 1),
+        profile_json TEXT NOT NULL,
+        completed_at INTEGER,
+        updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS onboarding_seed_titles (
+        media_id INTEGER NOT NULL,
+        media_type TEXT NOT NULL CHECK(media_type IN ('movie','tv')),
+        title TEXT NOT NULL,
+        genres_json TEXT NOT NULL,
+        language TEXT,
+        year INTEGER,
+        poster_path TEXT,
+        vote_average REAL,
+        outside_preferences INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY(media_id, media_type)
+    );
+    "#,
 ];
 
 pub fn migrate_cache_db(conn: &Connection) -> Result<()> {

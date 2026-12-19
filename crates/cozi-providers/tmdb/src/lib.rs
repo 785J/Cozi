@@ -4,8 +4,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use cozi_core::{
-    EngineError, HostId, MediaKind, PersonCredit, ProviderId, Result, Shelf, ShelfKey,
-    TitleDetails, TitleId, TitleSummary, VideoLink, WatchProvider, WatchProviderSummary,
+    EngineError, HostId, MediaKind, OnboardingContentType, OnboardingPerson, OnboardingProfile,
+    OnboardingTitle, PersonCredit, ProviderId, Result, Shelf, ShelfKey, TitleDetails, TitleId,
+    TitleSummary, VideoLink, WatchProvider, WatchProviderSummary,
 };
 use cozi_network::NetClient;
 use serde::Deserialize;
@@ -56,6 +57,285 @@ impl TmdbClient {
                 .collect(),
         })
     }
+    pub async fn discover_localized_onboarding_titles(
+        &self,
+        profile: &OnboardingProfile,
+        api_key: &str,
+    ) -> Result<(Vec<OnboardingTitle>, HostId)> {
+        let mut titles = Vec::new();
+        let mut last_host = HostId::TmdbApiPrimary;
+        let languages = profile.languages.join("|");
+        let language = onboarding_api_language(profile);
+        let region = onboarding_region(profile, &self.region);
+
+        for kind in onboarding_media_kinds(profile) {
+            let media = tmdb_media_name(kind);
+            let mut params = vec![("sort_by", "popularity.desc"), ("include_adult", "false")];
+            if !languages.is_empty() {
+                params.push(("with_original_language", languages.as_str()));
+            }
+            let (mut response, host): (TmdbListResponse, HostId) = self
+                .fetch_with_locale(
+                    &format!("/discover/{media}"),
+                    &params,
+                    api_key,
+                    &language,
+                    &region,
+                )
+                .await?;
+            last_host = host;
+            let initial_count = response.results.len();
+            if initial_count < 10 {
+                let fallback_params = [
+                    ("with_original_language", languages.as_str()),
+                    ("vote_count.gte", "10"),
+                    ("sort_by", "popularity.desc"),
+                    ("include_adult", "false"),
+                ];
+                if let Ok((fallback, fallback_host)) = self
+                    .fetch_with_locale::<TmdbListResponse>(
+                        &format!("/discover/{media}"),
+                        &fallback_params,
+                        api_key,
+                        &language,
+                        &region,
+                    )
+                    .await
+                {
+                    last_host = fallback_host;
+                    response.results.extend(fallback.results);
+                }
+            }
+            titles.extend(
+                response
+                    .results
+                    .into_iter()
+                    .filter_map(|dto| normalize_onboarding_title(dto, false)),
+            );
+        }
+        deduplicate_onboarding_titles(&mut titles);
+        Ok((titles, last_host))
+    }
+
+    pub async fn discover_onboarding_titles(
+        &self,
+        profile: &OnboardingProfile,
+        api_key: &str,
+    ) -> Result<(Vec<OnboardingTitle>, HostId)> {
+        let mut titles = Vec::new();
+        let mut last_host = HostId::TmdbApiPrimary;
+        let languages = profile.languages.join("|");
+        let people = profile
+            .favorite_person_ids
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join("|");
+        let language = onboarding_api_language(profile);
+        let region = onboarding_region(profile, &self.region);
+
+        for kind in onboarding_media_kinds(profile) {
+            let media = tmdb_media_name(kind);
+            let preferred_genres = onboarding_genre_ids(&profile.favorite_genres, kind);
+            let mut requested_genres = preferred_genres.clone();
+            if profile
+                .content_types
+                .contains(&OnboardingContentType::Anime)
+                && !requested_genres.contains(&16)
+            {
+                requested_genres.push(16);
+            }
+            let genre_filter = requested_genres
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join("|");
+            let mut params = vec![("sort_by", "popularity.desc"), ("include_adult", "false")];
+            if !languages.is_empty() {
+                params.push(("with_original_language", languages.as_str()));
+            }
+            if !genre_filter.is_empty() {
+                params.push(("with_genres", genre_filter.as_str()));
+            }
+            if !people.is_empty() {
+                params.push(("with_people", people.as_str()));
+            }
+            let (mut response, host): (TmdbListResponse, HostId) = self
+                .fetch_with_locale(
+                    &format!("/discover/{media}"),
+                    &params,
+                    api_key,
+                    &language,
+                    &region,
+                )
+                .await?;
+            last_host = host;
+            if response.results.len() < 10 {
+                let fallback_params = [
+                    ("with_original_language", languages.as_str()),
+                    ("vote_count.gte", "10"),
+                    ("sort_by", "popularity.desc"),
+                    ("include_adult", "false"),
+                ];
+                if let Ok((fallback, fallback_host)) = self
+                    .fetch_with_locale::<TmdbListResponse>(
+                        &format!("/discover/{media}"),
+                        &fallback_params,
+                        api_key,
+                        &language,
+                        &region,
+                    )
+                    .await
+                {
+                    last_host = fallback_host;
+                    response.results.extend(fallback.results);
+                }
+            }
+            titles.extend(
+                response
+                    .results
+                    .into_iter()
+                    .filter_map(|dto| normalize_onboarding_title(dto, false)),
+            );
+
+            let explore_params = [
+                ("sort_by", "vote_average.desc"),
+                ("vote_count.gte", "500"),
+                ("include_adult", "false"),
+            ];
+            if let Ok((explore, explore_host)) = self
+                .fetch_with_locale::<TmdbListResponse>(
+                    &format!("/discover/{media}"),
+                    &explore_params,
+                    api_key,
+                    &language,
+                    &region,
+                )
+                .await
+            {
+                last_host = explore_host;
+                titles.extend(
+                    explore
+                        .results
+                        .into_iter()
+                        .filter_map(|dto| normalize_onboarding_title(dto, true))
+                        .filter(|title| {
+                            title
+                                .genre_ids
+                                .iter()
+                                .all(|id| !requested_genres.contains(id))
+                        })
+                        .take(8),
+                );
+            }
+        }
+        deduplicate_onboarding_titles(&mut titles);
+        titles.truncate(40);
+        Ok((titles, last_host))
+    }
+
+    pub async fn discover_onboarding_people(
+        &self,
+        profile: &OnboardingProfile,
+        api_key: &str,
+    ) -> Result<(Vec<OnboardingPerson>, HostId)> {
+        let (titles, mut last_host) = self
+            .discover_localized_onboarding_titles(profile, api_key)
+            .await?;
+        let language = onboarding_api_language(profile);
+        let region = onboarding_region(profile, &self.region);
+        let mut people = HashMap::<i64, (OnboardingPerson, usize)>::new();
+
+        for title in titles.iter().take(10) {
+            let media = tmdb_media_name(title.media_type);
+            let endpoint = format!("/{media}/{}/credits", title.id);
+            let Ok((credits, host)) = self
+                .fetch_with_locale::<TmdbCreditsDto>(&endpoint, &[], api_key, &language, &region)
+                .await
+            else {
+                continue;
+            };
+            last_host = host;
+            for cast in credits.cast.into_iter().take(8) {
+                if cast.id <= 0 || cast.name.trim().is_empty() {
+                    continue;
+                }
+                let row = people.entry(cast.id).or_insert_with(|| {
+                    (
+                        OnboardingPerson {
+                            id: cast.id,
+                            name: cast.name.clone(),
+                            department: "Acting".into(),
+                        },
+                        0,
+                    )
+                });
+                row.1 += 1;
+            }
+            for crew in credits.crew.into_iter().filter(|person| {
+                person.id > 0 && !person.name.trim().is_empty() && person.department == "Directing"
+            }) {
+                let row = people.entry(crew.id).or_insert_with(|| {
+                    (
+                        OnboardingPerson {
+                            id: crew.id,
+                            name: crew.name.clone(),
+                            department: "Directing".into(),
+                        },
+                        0,
+                    )
+                });
+                row.1 += 2;
+                row.0.department = "Directing".into();
+            }
+        }
+        let mut people = people.into_values().collect::<Vec<_>>();
+        people.sort_by(|left, right| {
+            right
+                .1
+                .cmp(&left.1)
+                .then_with(|| left.0.name.cmp(&right.0.name))
+        });
+        Ok((
+            people
+                .into_iter()
+                .take(24)
+                .map(|(person, _)| person)
+                .collect(),
+            last_host,
+        ))
+    }
+
+    pub async fn search_onboarding_people(
+        &self,
+        query: &str,
+        language: &str,
+        country: &str,
+        api_key: &str,
+    ) -> Result<(Vec<OnboardingPerson>, HostId)> {
+        let (response, host): (TmdbPersonSearchResponse, HostId) = self
+            .fetch_with_locale(
+                "/search/person",
+                &[("query", query), ("include_adult", "false"), ("page", "1")],
+                api_key,
+                language,
+                country,
+            )
+            .await?;
+        let people = response
+            .results
+            .into_iter()
+            .filter(|person| person.id > 0 && !person.name.trim().is_empty())
+            .take(12)
+            .map(|person| OnboardingPerson {
+                id: person.id,
+                name: person.name,
+                department: person.known_for_department,
+            })
+            .collect();
+        Ok((people, host))
+    }
+
     pub async fn fetch_watch_providers(
         &self,
         kind: MediaKind,
@@ -241,6 +521,24 @@ impl TmdbClient {
         query_params: &[(&str, &str)],
         api_key: &str,
     ) -> Result<(T, HostId)> {
+        self.fetch_with_locale(
+            endpoint,
+            query_params,
+            api_key,
+            &self.language,
+            &self.region,
+        )
+        .await
+    }
+
+    async fn fetch_with_locale<T: for<'de> Deserialize<'de>>(
+        &self,
+        endpoint: &str,
+        query_params: &[(&str, &str)],
+        api_key: &str,
+        language: &str,
+        region: &str,
+    ) -> Result<(T, HostId)> {
         let is_v4_bearer = api_key.contains('.') || api_key.len() > 40;
         let hosts = [
             (HostId::TmdbApiPrimary, PRIMARY_BASE),
@@ -257,8 +555,8 @@ impl TmdbClient {
 
             {
                 let mut qp = url.query_pairs_mut();
-                qp.append_pair("language", &self.language);
-                qp.append_pair("region", &self.region);
+                qp.append_pair("language", language);
+                qp.append_pair("region", region);
                 for (k, v) in query_params {
                     qp.append_pair(k, v);
                 }
@@ -535,6 +833,133 @@ impl TmdbClient {
     }
 }
 
+fn tmdb_media_name(kind: MediaKind) -> &'static str {
+    if kind == MediaKind::Movie {
+        "movie"
+    } else {
+        "tv"
+    }
+}
+
+fn onboarding_media_kinds(profile: &OnboardingProfile) -> Vec<MediaKind> {
+    let mut kinds = Vec::new();
+    if profile.content_types.iter().any(|kind| {
+        matches!(
+            kind,
+            OnboardingContentType::Movies | OnboardingContentType::Anime
+        )
+    }) {
+        kinds.push(MediaKind::Movie);
+    }
+    if profile.content_types.iter().any(|kind| {
+        matches!(
+            kind,
+            OnboardingContentType::TvShows | OnboardingContentType::Anime
+        )
+    }) {
+        kinds.push(MediaKind::Series);
+    }
+    if kinds.is_empty() {
+        kinds.extend([MediaKind::Movie, MediaKind::Series]);
+    }
+    kinds
+}
+
+fn onboarding_region(profile: &OnboardingProfile, fallback: &str) -> String {
+    let country = profile.country.trim();
+    if country.len() == 2 && country.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+        country.to_ascii_uppercase()
+    } else {
+        fallback.to_ascii_uppercase()
+    }
+}
+
+fn onboarding_api_language(profile: &OnboardingProfile) -> String {
+    let language = profile
+        .languages
+        .first()
+        .filter(|language| {
+            language.len() == 2 && language.bytes().all(|byte| byte.is_ascii_alphabetic())
+        })
+        .map(|language| language.to_ascii_lowercase())
+        .unwrap_or_else(|| "en".into());
+    format!("{language}-{}", onboarding_region(profile, "US"))
+}
+
+fn onboarding_genre_ids(genres: &[String], kind: MediaKind) -> Vec<u32> {
+    genres
+        .iter()
+        .filter_map(|genre| {
+            let genre = genre.to_ascii_lowercase().replace([' ', '-', '&'], "");
+            match (kind, genre.as_str()) {
+                (_, "animation") => Some(16),
+                (MediaKind::Movie, "action") => Some(28),
+                (MediaKind::Movie, "adventure") => Some(12),
+                (MediaKind::Movie, "comedy") => Some(35),
+                (MediaKind::Movie, "crime") => Some(80),
+                (MediaKind::Movie, "documentary") => Some(99),
+                (MediaKind::Movie, "drama") => Some(18),
+                (MediaKind::Movie, "family") => Some(10751),
+                (MediaKind::Movie, "fantasy") => Some(14),
+                (MediaKind::Movie, "horror") => Some(27),
+                (MediaKind::Movie, "romance") => Some(10749),
+                (MediaKind::Movie, "sciencefiction") => Some(878),
+                (MediaKind::Movie, "thriller") => Some(53),
+                (MediaKind::Series, "action" | "adventure") => Some(10759),
+                (MediaKind::Series, "comedy") => Some(35),
+                (MediaKind::Series, "crime") => Some(80),
+                (MediaKind::Series, "documentary") => Some(99),
+                (MediaKind::Series, "drama") => Some(18),
+                (MediaKind::Series, "family") => Some(10751),
+                (MediaKind::Series, "fantasy" | "sciencefiction") => Some(10765),
+                (MediaKind::Series, "horror") => Some(9648),
+                (MediaKind::Series, "romance") => Some(18),
+                (MediaKind::Series, "thriller") => Some(9648),
+                _ => None,
+            }
+        })
+        .fold(Vec::new(), |mut ids, id| {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+            ids
+        })
+}
+
+fn normalize_onboarding_title(
+    dto: TmdbListItemDto,
+    outside_preferences: bool,
+) -> Option<OnboardingTitle> {
+    let kind = match dto.media_type.as_deref() {
+        Some("tv") => MediaKind::Series,
+        Some("movie") => MediaKind::Movie,
+        None if dto.name.is_some() && dto.title.is_none() => MediaKind::Series,
+        _ => MediaKind::Movie,
+    };
+    let title = dto.title.or(dto.name)?;
+    let release_date = dto.release_date.or(dto.first_air_date);
+    let year = release_date
+        .as_deref()
+        .and_then(|date| date.get(0..4))
+        .and_then(|year| year.parse::<u16>().ok());
+    Some(OnboardingTitle {
+        id: dto.id,
+        media_type: kind,
+        title,
+        year,
+        original_language: dto.original_language,
+        genre_ids: dto.genre_ids,
+        poster_path: dto.poster_path,
+        vote_average: dto.vote_average,
+        outside_preferences,
+    })
+}
+
+fn deduplicate_onboarding_titles(titles: &mut Vec<OnboardingTitle>) {
+    let mut seen = std::collections::HashSet::new();
+    titles.retain(|title| seen.insert((title.id, title.media_type)));
+}
+
 fn normalize_list_item(dto: TmdbListItemDto) -> Option<TitleSummary> {
     let kind = match dto.media_type.as_deref() {
         Some("person") => return None,
@@ -586,7 +1011,7 @@ struct TmdbListResponse {
     results: Vec<TmdbListItemDto>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 struct TmdbListItemDto {
     id: i64,
@@ -600,6 +1025,8 @@ struct TmdbListItemDto {
     first_air_date: Option<String>,
     popularity: Option<f32>,
     vote_average: Option<f32>,
+    original_language: Option<String>,
+    genre_ids: Vec<u32>,
     poster_path: Option<String>,
     backdrop_path: Option<String>,
 }
@@ -666,14 +1093,38 @@ struct TmdbGenreDto {
 #[serde(default)]
 struct TmdbCreditsDto {
     cast: Vec<TmdbCastDto>,
+    crew: Vec<TmdbCrewDto>,
 }
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct TmdbCastDto {
+    id: i64,
     name: String,
     character: Option<String>,
     profile_path: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct TmdbCrewDto {
+    id: i64,
+    name: String,
+    department: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct TmdbPersonSearchResponse {
+    results: Vec<TmdbPersonDto>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct TmdbPersonDto {
+    id: i64,
+    name: String,
+    known_for_department: String,
 }
 
 #[derive(Debug, Default, Deserialize)]

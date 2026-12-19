@@ -12,6 +12,7 @@ fn main() {
         "../cozi-ui/ui/components/media_rail.slint",
         "../cozi-ui/ui/components/sidebar.slint",
         "../cozi-ui/ui/components/top_bar.slint",
+        "../cozi-ui/ui/pages/onboarding_page.slint",
         "../cozi-ui/assets/icons/home.svg",
         "../cozi-ui/assets/icons/sparkles.svg",
     ] {

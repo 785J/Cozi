@@ -201,6 +201,74 @@ pub struct WatchProviderSummary {
     pub display_priority: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnboardingContentType {
+    Movies,
+    TvShows,
+    Anime,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct OnboardingMediaId {
+    pub id: i64,
+    pub media_type: MediaKind,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OnboardingProfile {
+    pub country: String,
+    pub languages: Vec<String>,
+    pub content_types: Vec<OnboardingContentType>,
+    pub favorite_genres: Vec<String>,
+    pub favorite_person_ids: Vec<i64>,
+    pub seed_media_ids: Vec<OnboardingMediaId>,
+    pub completed: bool,
+}
+
+impl Default for OnboardingProfile {
+    fn default() -> Self {
+        Self {
+            country: "US".into(),
+            languages: vec!["en".into()],
+            content_types: vec![
+                OnboardingContentType::Movies,
+                OnboardingContentType::TvShows,
+            ],
+            favorite_genres: Vec::new(),
+            favorite_person_ids: Vec::new(),
+            seed_media_ids: Vec::new(),
+            completed: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnboardingPerson {
+    pub id: i64,
+    pub name: String,
+    pub department: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OnboardingTitle {
+    pub id: i64,
+    pub media_type: MediaKind,
+    pub title: String,
+    pub year: Option<u16>,
+    pub original_language: Option<String>,
+    pub genre_ids: Vec<u32>,
+    pub poster_path: Option<String>,
+    pub vote_average: Option<f32>,
+    pub outside_preferences: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OnboardingPrefetchStep {
+    People,
+    Titles,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WatchProvider {
     pub provider: ProviderId,

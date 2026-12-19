@@ -9,6 +9,7 @@ import { ContinueCard } from "../../cozi-ui/ui/components/continue_card.slint";
 import { SearchPage } from "./pages/search_page.slint";
 import { EmptyState } from "./pages/empty_state.slint";
 import { SettingsPage } from "./pages/settings_page.slint";
+import { OnboardingPage, OnboardingChoice, OnboardingPersonOption, OnboardingTitleOption } from "../../cozi-ui/ui/pages/onboarding_page.slint";
 import { SkeletonBlock } from "../../cozi-ui/ui/components/skeleton_block.slint";
 import { SkeletonMediaCard } from "../../cozi-ui/ui/components/skeleton_media_card.slint";
 
@@ -173,8 +174,8 @@ component WatchProviderRail inherits Rectangle {
     in property <int> selected-provider-id: 0;
     callback provider-selected(int);
 
-    private property <length> item-width: 112px;
-    private property <length> item-height: 132px;
+    private property <length> item-width: 128px;
+    private property <length> item-height: 142px;
 
     width: 100%;
     height: 184px;
@@ -218,7 +219,7 @@ component WatchProviderRail inherits Rectangle {
                 background: transparent;
 
                 Rectangle {
-                    x: 2px;
+                    x: 14px;
                     y: 0;
                     width: 100px;
                     height: 100px;
@@ -228,23 +229,31 @@ component WatchProviderRail inherits Rectangle {
                     background: Theme.bgSurface;
                     clip: true;
 
-                    if (provider.has-logo): Image {
-                        x: 8px;
-                        y: 8px;
-                        width: 84px;
-                        height: 84px;
-                        source: provider.logo;
-                        image-fit: contain;
-                    }
-                    if (!provider.has-logo): Text {
-                        width: 100%;
-                        height: 100%;
-                        text: "TV";
-                        color: Theme.textPrimary;
-                        font-size: 32px;
-                        font-weight: 700;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+                    Rectangle {
+                        x: 6px;
+                        y: 6px;
+                        width: 86px;
+                        height: 86px;
+                        border-radius: 13px;
+                        background: Theme.bgCanvas;
+                        clip: true;
+
+                        if (provider.has-logo): Image {
+                            width: 100%;
+                            height: 100%;
+                            source: provider.logo;
+                            image-fit: contain;
+                        }
+                        if (!provider.has-logo): Text {
+                            width: 100%;
+                            height: 100%;
+                            text: "TV";
+                            color: Theme.textPrimary;
+                            font-size: 32px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
                     }
                 }
 
@@ -252,7 +261,7 @@ component WatchProviderRail inherits Rectangle {
                     x: 0;
                     y: 104px;
                     width: root.item-width;
-                    height: 28px;
+                    height: 38px;
                     text: provider.name;
                     color: root.selected-provider-id == provider.id ? Theme.textPrimary : Theme.textSecondary;
                     font-size: 12px;
@@ -293,6 +302,17 @@ export component MainWindow inherits Window {
     in-out property <[ShelfModel]> shelves: [];
     in-out property <[WatchProviderModel]> watch-providers: [];
     in-out property <int> selected-watch-provider: 0;
+    in-out property <int> onboarding-step: 0;
+    in-out property <[OnboardingChoice]> onboarding-countries: [];
+    in-out property <[OnboardingChoice]> onboarding-languages: [];
+    in-out property <[OnboardingChoice]> onboarding-content-types: [];
+    in-out property <[OnboardingChoice]> onboarding-genres: [];
+    in-out property <[OnboardingPersonOption]> onboarding-people: [];
+    in-out property <[OnboardingPersonOption]> onboarding-search-people: [];
+    in-out property <[OnboardingTitleOption]> onboarding-titles: [];
+    in-out property <string> onboarding-search-query: "";
+    in-out property <bool> onboarding-loading: false;
+    in-out property <string> onboarding-error: "";
     in-out property <[ContinueSummary]> continue-items: [];
     in-out property <MediaSummary> featured-item;
     in-out property <bool> has-detail: false;
@@ -351,6 +371,17 @@ export component MainWindow inherits Window {
     callback page-selected(string);
     callback genre-selected(string);
     callback watch-provider-selected(int);
+    callback edit-onboarding-requested();
+    callback onboarding-country-selected(string);
+    callback onboarding-language-toggled(string);
+    callback onboarding-content-type-toggled(string);
+    callback onboarding-genre-toggled(string);
+    callback onboarding-person-toggled(string);
+    callback onboarding-title-toggled(string, string);
+    callback onboarding-person-search-requested(string);
+    callback onboarding-back-requested();
+    callback onboarding-skip-requested();
+    callback onboarding-next-requested();
     callback search-requested(string);
     callback search-filter-selected(string);
     callback clear-recent-searches();
@@ -418,7 +449,7 @@ export component MainWindow inherits Window {
                 y: 0;
                 width: 100%;
                 height: 100%;
-                visible: root.active-page != "Search";
+                visible: root.active-page != "Search" && root.active-page != "Onboarding";
                 content-height: page-content.height;
 
                 page-content := VerticalLayout {
@@ -700,6 +731,7 @@ export component MainWindow inherits Window {
                             root.card-layout-changed(landscape);
                             root.toast-message = landscape ? "Landscape cards selected" : "Portrait cards selected";
                         }
+                        onboarding-requested => { root.edit-onboarding-requested(); }
                     }
                 }
             }
@@ -708,6 +740,7 @@ export component MainWindow inherits Window {
         Rectangle {
             x: 0;
             y: 0;
+            visible: root.active-page != "Onboarding";
             width: 112px;
             height: 100%;
             background: @linear-gradient(90deg, Theme.bgCanvas.with-alpha(Theme.dark ? 0.96 : 0.12) 0%, Theme.bgCanvas.with-alpha(0) 100%);
@@ -728,6 +761,7 @@ export component MainWindow inherits Window {
         TopBar {
             x: 0;
             y: 0;
+            visible: root.active-page != "Onboarding";
             maximized: root.window-maximized;
             native-maximize-hovered: root.native-maximize-hovered;
             custom-titlebar: root.custom-titlebar;
@@ -743,7 +777,31 @@ export component MainWindow inherits Window {
             close-requested => { root.close-requested(); }
         }
 
-        if (!root.content-loading && !root.has-featured && root.shelves.length == 0 && !root.has-status && root.active-page != "Settings" && root.active-page != "Details" && root.active-page != "Search"): EmptyState {
+        if (root.active-page == "Onboarding"): OnboardingPage {
+            step: root.onboarding-step;
+            countries: root.onboarding-countries;
+            languages: root.onboarding-languages;
+            content-types: root.onboarding-content-types;
+            genres: root.onboarding-genres;
+            people: root.onboarding-people;
+            search-people: root.onboarding-search-people;
+            titles: root.onboarding-titles;
+            search-query <=> root.onboarding-search-query;
+            loading: root.onboarding-loading;
+            error-message: root.onboarding-error;
+            country-selected(id) => { root.onboarding-country-selected(id); }
+            language-toggled(id) => { root.onboarding-language-toggled(id); }
+            content-type-toggled(id) => { root.onboarding-content-type-toggled(id); }
+            genre-toggled(id) => { root.onboarding-genre-toggled(id); }
+            person-toggled(id) => { root.onboarding-person-toggled(id); }
+            title-toggled(id, media-type) => { root.onboarding-title-toggled(id, media-type); }
+            person-search-requested(query) => { root.onboarding-person-search-requested(query); }
+            back-requested => { root.onboarding-back-requested(); }
+            skip-requested => { root.onboarding-skip-requested(); }
+            next-requested => { root.onboarding-next-requested(); }
+        }
+
+        if (!root.content-loading && !root.has-featured && root.shelves.length == 0 && !root.has-status && root.active-page != "Settings" && root.active-page != "Details" && root.active-page != "Search" && root.active-page != "Onboarding"): EmptyState {
             x: 60px;
             y: root.heading-top + 56px + (root.genres.length > 0 ? 46px : 0px);
             width: root.width - 60px;
@@ -788,7 +846,7 @@ export component MainWindow inherits Window {
             play-requested(id) => { root.play-requested(id); }
         }
 
-        if (root.toast-message != ""): Rectangle {
+        if (root.toast-message != "" && root.active-page != "Onboarding"): Rectangle {
             x: max(76px, root.width - 372px);
             y: root.height - 76px;
             width: min(340px, root.width - 96px);

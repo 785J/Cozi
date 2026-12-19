@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use cozi_core::{
     AnimeMediaType, Command, DiagnosticsReport, EngineConfig, EngineError, Event, ExternalRating,
-    Freshness, HostId, LocalOrNetwork, MediaKind, ProviderId, RequestId, Shelf, ShelfKey, TitleId,
-    WatchProviderSummary,
+    Freshness, HostId, LocalOrNetwork, MediaKind, OnboardingPrefetchStep, OnboardingProfile,
+    ProviderId, RequestId, Shelf, ShelfKey, TitleId, WatchProviderSummary,
 };
 use cozi_images::ImagePipeline;
 use cozi_network::NetClient;
@@ -108,6 +108,7 @@ struct EngineState {
     event_tx: Sender<Event>,
     active_host: Mutex<HostId>,
     search_cancel: Mutex<Option<CancellationToken>>,
+    onboarding_prefetch_cancel: Mutex<Option<CancellationToken>>,
 }
 
 async fn run_engine_loop(
@@ -144,6 +145,7 @@ async fn run_engine_loop(
         event_tx,
         active_host: Mutex::new(HostId::TmdbApiPrimary),
         search_cancel: Mutex::new(None),
+        onboarding_prefetch_cancel: Mutex::new(None),
     });
 
     let anime_sync_state = state.clone();
@@ -176,6 +178,111 @@ async fn run_engine_loop(
                 let st = state.clone();
                 tokio::spawn(async move {
                     handle_load_home(st, request_id).await;
+                });
+            }
+            Command::LoadOnboardingProfile { request_id } => {
+                let st = state.clone();
+                tokio::spawn(async move {
+                    match st.store.load_onboarding_profile() {
+                        Ok(profile) => {
+                            let _ = st.event_tx.send(Event::OnboardingProfileLoaded {
+                                request_id,
+                                profile,
+                            });
+                        }
+                        Err(error) => {
+                            let _ = st.event_tx.send(Event::Error { request_id, error });
+                        }
+                    }
+                });
+            }
+            Command::SaveOnboardingProfile {
+                request_id,
+                profile,
+            } => {
+                let st = state.clone();
+                tokio::spawn(async move {
+                    match st.store.save_onboarding_profile(&profile) {
+                        Ok(()) => {
+                            let _ = st.event_tx.send(Event::OnboardingProfileSaved {
+                                request_id,
+                                completed: profile.completed,
+                            });
+                        }
+                        Err(error) => {
+                            let _ = st.event_tx.send(Event::Error { request_id, error });
+                        }
+                    }
+                });
+            }
+            Command::FinishOnboarding {
+                request_id,
+                profile,
+                seeds,
+            } => {
+                let st = state.clone();
+                tokio::spawn(async move {
+                    match st.store.finish_onboarding(&profile, &seeds) {
+                        Ok(()) => {
+                            let _ = st.event_tx.send(Event::OnboardingProfileSaved {
+                                request_id,
+                                completed: true,
+                            });
+                        }
+                        Err(error) => {
+                            let _ = st.event_tx.send(Event::Error { request_id, error });
+                        }
+                    }
+                });
+            }
+            Command::PrefetchOnboarding {
+                request_id,
+                profile,
+                step,
+            } => {
+                let st = state.clone();
+                let cancellation = CancellationToken::new();
+                if let Some(previous) = st
+                    .onboarding_prefetch_cancel
+                    .lock()
+                    .await
+                    .replace(cancellation.clone())
+                {
+                    previous.cancel();
+                }
+                tokio::spawn(async move {
+                    handle_prefetch_onboarding(st, request_id, profile, step, cancellation).await;
+                });
+            }
+            Command::SearchOnboardingPeople {
+                request_id,
+                query,
+                language,
+                country,
+            } => {
+                let st = state.clone();
+                tokio::spawn(async move {
+                    let result = match cozi_secrets::get_tmdb_api_key() {
+                        Some(key) => {
+                            st.tmdb
+                                .search_onboarding_people(&query, &language, &country, &key)
+                                .await
+                        }
+                        None => Err(EngineError::InvalidApiKey {
+                            provider: "tmdb".into(),
+                        }),
+                    };
+                    match result {
+                        Ok((people, _)) => {
+                            let _ = st.event_tx.send(Event::OnboardingPeopleSearchResults {
+                                request_id,
+                                people: Arc::from(people),
+                            });
+                        }
+                        Err(error) => {
+                            let _ = st.event_tx.send(Event::Error { request_id, error });
+                        }
+                    }
                 });
             }
             Command::LoadWatchProviders { request_id } => {
@@ -433,6 +540,57 @@ async fn emit_diagnostics(state: Arc<EngineState>, request_id: RequestId) {
     let _ = state
         .event_tx
         .send(Event::Diagnostics { request_id, report });
+}
+
+async fn handle_prefetch_onboarding(
+    state: Arc<EngineState>,
+    request_id: RequestId,
+    profile: OnboardingProfile,
+    step: OnboardingPrefetchStep,
+    cancellation: CancellationToken,
+) {
+    tokio::select! {
+        _ = cancellation.cancelled() => return,
+        _ = tokio::time::sleep(Duration::from_millis(300)) => {}
+    }
+    let Some(api_key) = cozi_secrets::get_tmdb_api_key() else {
+        let _ = state.event_tx.send(Event::Error {
+            request_id,
+            error: EngineError::InvalidApiKey {
+                provider: "tmdb".into(),
+            },
+        });
+        return;
+    };
+    let result = match step {
+        OnboardingPrefetchStep::People => state
+            .tmdb
+            .discover_onboarding_people(&profile, &api_key)
+            .await
+            .map(|(people, _)| Event::OnboardingPeopleLoaded {
+                request_id,
+                people: Arc::from(people),
+            }),
+        OnboardingPrefetchStep::Titles => state
+            .tmdb
+            .discover_onboarding_titles(&profile, &api_key)
+            .await
+            .map(|(titles, _)| Event::OnboardingTitlesLoaded {
+                request_id,
+                titles: Arc::from(titles),
+            }),
+    };
+    if cancellation.is_cancelled() {
+        return;
+    }
+    match result {
+        Ok(event) => {
+            let _ = state.event_tx.send(event);
+        }
+        Err(error) => {
+            let _ = state.event_tx.send(Event::Error { request_id, error });
+        }
+    }
 }
 
 async fn handle_load_watch_providers(state: Arc<EngineState>, request_id: RequestId) {
