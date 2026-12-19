@@ -547,7 +547,7 @@ export component MainWindow inherits Window {
                     if (root.active-page != "Search") {
                         root.search-return-page = root.active-page;
                     }
-                    root.quick-search-query = "";
+                    root.quick-search-query = root.active-page == "Search" ? root.search-query : "";
                     root.quick-search-visible = true;
                     root.quick-search-activity();
                 }
@@ -956,18 +956,22 @@ export component MainWindow inherits Window {
             custom-titlebar: root.custom-titlebar;
             show-search: root.active-page != "Onboarding"
                 && (root.active-page != "Settings" || root.quick-search-visible);
-            search-open: root.quick-search-visible;
-            search-query: root.quick-search-query;
+            search-open: root.quick-search-visible || root.active-page == "Search";
+            search-query: root.quick-search-visible ? root.quick-search-query : root.search-query;
             search-open-requested => {
                 if (root.active-page != "Search") {
                     root.search-return-page = root.active-page;
                 }
-                root.quick-search-query = "";
+                root.quick-search-query = root.active-page == "Search" ? root.search-query : "";
                 root.quick-search-visible = true;
                 root.quick-search-activity();
             }
             search-query-changed(query) => {
                 root.quick-search-query = query;
+                if (root.active-page == "Search") {
+                    root.search-query = query;
+                    root.search-requested(query);
+                }
             }
             search-activity => { root.quick-search-activity(); }
             search-dismissed => {

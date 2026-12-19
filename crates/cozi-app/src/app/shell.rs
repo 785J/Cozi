@@ -2142,6 +2142,7 @@ impl AppState {
             .filter(|item| match self.search_filter.as_str() {
                 "Films" => item.kind == MediaKind::Movie,
                 "Series" => item.kind == MediaKind::Series,
+                "Anime" => item.primary_provider == cozi_core::ProviderId::AniList,
                 _ => true,
             })
             .take(20)
