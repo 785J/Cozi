@@ -2,7 +2,9 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use crate::error::EngineError;
-use crate::media::{Genre, MediaKind, ProviderId, Shelf, TitleDetails, TitleId, TitleSummary};
+use crate::media::{
+    Genre, MediaKind, ProviderId, Shelf, TitleDetails, TitleId, TitleSummary, WatchProviderSummary,
+};
 
 /// Monotonic request ID for UI supersession (prevents stale results overwriting newer ones).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -54,6 +56,7 @@ pub enum ImageKind {
     Poster,
     Backdrop,
     Logo,
+    ProviderLogo,
     Profile,
     Still,
 }
@@ -100,6 +103,14 @@ pub struct DiagnosticsReport {
 pub enum Command {
     LoadHome {
         request_id: RequestId,
+    },
+    LoadWatchProviders {
+        request_id: RequestId,
+    },
+    LoadProviderCatalog {
+        request_id: RequestId,
+        provider_id: u32,
+        provider_name: String,
     },
     Discover {
         request_id: RequestId,
@@ -163,6 +174,17 @@ pub enum Event {
         request_id: RequestId,
         genre: Option<String>,
         shelves: Arc<[Shelf]>,
+        freshness: Freshness,
+    },
+    WatchProvidersLoaded {
+        request_id: RequestId,
+        providers: Arc<[WatchProviderSummary]>,
+    },
+    ProviderCatalogLoaded {
+        request_id: RequestId,
+        provider_id: u32,
+        shelves: Arc<[Shelf]>,
+        freshness: Freshness,
     },
     Home {
         request_id: RequestId,

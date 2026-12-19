@@ -139,6 +139,69 @@ impl TvdbClient {
     }
 }
 
+pub fn anilist_catalog_shelf_keys(genre: Option<&str>) -> Vec<ShelfKey> {
+    let categories = ["trending", "popular", "top-rated", "airing"];
+    let Some(genre) = genre else {
+        return categories
+            .into_iter()
+            .map(|category| ShelfKey(format!("anilist:{category}")))
+            .collect();
+    };
+
+    let slug = genre.to_ascii_lowercase().replace(' ', "-");
+    categories
+        .into_iter()
+        .map(|category| {
+            let key = if category == "popular" {
+                format!("anilist:genre:{slug}")
+            } else {
+                format!("anilist:genre:{slug}:{category}")
+            };
+            ShelfKey(key)
+        })
+        .collect()
+}
+
+fn anilist_catalog_shelf(key: ShelfKey, title: String, media: Vec<AniListBrowseMediaDto>) -> Shelf {
+    let items = media
+        .into_iter()
+        .filter_map(|media| {
+            if media.id == 0 {
+                return None;
+            }
+            let title = media
+                .title
+                .english
+                .or(media.title.romaji)
+                .or(media.title.native)?;
+            let year = media.season_year;
+            let poster_path = media
+                .cover_image
+                .extra_large
+                .or(media.cover_image.large)
+                .filter(|url| !url.is_empty());
+            let mut provider_ids = HashMap::new();
+            provider_ids.insert(ProviderId::AniList, media.id.to_string());
+            Some(TitleSummary {
+                id: TitleId(0),
+                kind: MediaKind::Series,
+                title,
+                original_title: None,
+                year,
+                release_date: year.map(|year| format!("{year:04}")),
+                overview: media.description.unwrap_or_default(),
+                vote_average: media.average_score.map(|score| f32::from(score) / 10.0),
+                popularity: media.popularity,
+                poster_path,
+                backdrop_path: media.banner_image.filter(|url| !url.is_empty()),
+                primary_provider: ProviderId::AniList,
+                provider_ids,
+            })
+        })
+        .collect();
+    Shelf { key, title, items }
+}
+
 impl EnricherClient {
     pub fn new(net: Arc<NetClient>) -> Self {
         Self { net }
@@ -252,13 +315,42 @@ impl EnricherClient {
         Ok(genres)
     }
 
-    pub async fn fetch_anilist_catalog(&self, genre: Option<&str>) -> Result<Shelf> {
+    pub async fn fetch_anilist_catalog(&self, genre: Option<&str>) -> Result<Vec<Shelf>> {
+        const MEDIA_FIELDS: &str = "id title { english romaji native } description(asHtml: false) averageScore popularity seasonYear episodes status siteUrl coverImage { extraLarge large } bannerImage";
         let url = Url::parse("https://graphql.anilist.co")
             .map_err(|e| EngineError::Config(e.to_string()))?;
         let query = if genre.is_some() {
-            "query ($genre: String) { Page(page: 1, perPage: 30) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false, genre_in: [$genre]) { id title { english romaji native } description(asHtml: false) averageScore popularity seasonYear episodes status siteUrl coverImage { extraLarge large } bannerImage } } }"
+            r#"query ($genre: String) {
+                trending: Page(page: 1, perPage: 24) {
+                    media(type: ANIME, sort: TRENDING_DESC, isAdult: false, genre_in: [$genre]) { MEDIA_FIELDS }
+                }
+                popular: Page(page: 1, perPage: 24) {
+                    media(type: ANIME, sort: POPULARITY_DESC, isAdult: false, genre_in: [$genre]) { MEDIA_FIELDS }
+                }
+                topRated: Page(page: 1, perPage: 24) {
+                    media(type: ANIME, sort: SCORE_DESC, isAdult: false, genre_in: [$genre]) { MEDIA_FIELDS }
+                }
+                airing: Page(page: 1, perPage: 24) {
+                    media(type: ANIME, status: RELEASING, sort: POPULARITY_DESC, isAdult: false, genre_in: [$genre]) { MEDIA_FIELDS }
+                }
+            }"#
+            .replace("MEDIA_FIELDS", MEDIA_FIELDS)
         } else {
-            "query { Page(page: 1, perPage: 30) { media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { id title { english romaji native } description(asHtml: false) averageScore popularity seasonYear episodes status siteUrl coverImage { extraLarge large } bannerImage } } }"
+            r#"query {
+                trending: Page(page: 1, perPage: 24) {
+                    media(type: ANIME, sort: TRENDING_DESC, isAdult: false) { MEDIA_FIELDS }
+                }
+                popular: Page(page: 1, perPage: 24) {
+                    media(type: ANIME, sort: POPULARITY_DESC, isAdult: false) { MEDIA_FIELDS }
+                }
+                topRated: Page(page: 1, perPage: 24) {
+                    media(type: ANIME, sort: SCORE_DESC, isAdult: false) { MEDIA_FIELDS }
+                }
+                airing: Page(page: 1, perPage: 24) {
+                    media(type: ANIME, status: RELEASING, sort: POPULARITY_DESC, isAdult: false) { MEDIA_FIELDS }
+                }
+            }"#
+            .replace("MEDIA_FIELDS", MEDIA_FIELDS)
         };
         let payload = serde_json::json!({
             "query": query,
@@ -279,62 +371,36 @@ impl EnricherClient {
                 endpoint: "/graphql (Anime catalog)".into(),
                 detail: e.to_string(),
             })?;
-        let items = response
-            .data
-            .page
-            .media
+        let keys = anilist_catalog_shelf_keys(genre);
+        let category_titles = ["Trending", "Popular", "Top Rated", "Currently Airing"];
+        let data = response.data;
+        let category_media = [
+            data.trending.media,
+            data.popular.media,
+            data.top_rated.media,
+            data.airing.media,
+        ];
+        let shelves = keys
             .into_iter()
-            .filter_map(|media| {
-                let id = media.id;
-                if id == 0 {
-                    return None;
-                }
-                let title = media
-                    .title
-                    .english
-                    .or(media.title.romaji)
-                    .or(media.title.native)?;
-                let year = media.season_year;
-                let poster_path = media
-                    .cover_image
-                    .extra_large
-                    .or(media.cover_image.large)
-                    .filter(|url| !url.is_empty());
-                let mut provider_ids = HashMap::new();
-                provider_ids.insert(ProviderId::AniList, id.to_string());
-                Some(TitleSummary {
-                    id: TitleId(0),
-                    kind: MediaKind::Series,
-                    title,
-                    original_title: None,
-                    year,
-                    release_date: year.map(|year| format!("{year:04}")),
-                    overview: media.description.unwrap_or_default(),
-                    vote_average: media.average_score.map(|score| f32::from(score) / 10.0),
-                    popularity: media.popularity,
-                    poster_path,
-                    backdrop_path: media.banner_image.filter(|url| !url.is_empty()),
-                    primary_provider: ProviderId::AniList,
-                    provider_ids,
-                })
+            .zip(category_titles)
+            .zip(category_media)
+            .map(|((key, category), media)| {
+                let title = genre
+                    .map(|genre| format!("{category} {genre} Anime"))
+                    .unwrap_or_else(|| format!("{category} Anime"));
+                anilist_catalog_shelf(key, title, media)
             })
-            .collect();
-        let key = genre
-            .map(|genre| {
-                format!(
-                    "anilist:genre:{}",
-                    genre.to_ascii_lowercase().replace(' ', "-")
-                )
-            })
-            .unwrap_or_else(|| "anilist:popular".to_string());
-        let title = genre
-            .map(|genre| format!("Popular {genre} Anime"))
-            .unwrap_or_else(|| "Popular Anime".to_string());
-        Ok(Shelf {
-            key: ShelfKey(key),
-            title,
-            items,
-        })
+            .filter(|shelf| !shelf.items.is_empty())
+            .collect::<Vec<_>>();
+
+        if shelves.is_empty() {
+            return Err(EngineError::ParseFailure {
+                provider: "anilist".into(),
+                endpoint: "/graphql (Anime catalog)".into(),
+                detail: "AniList returned no catalog entries".into(),
+            });
+        }
+        Ok(shelves)
     }
 
     pub async fn fetch_anilist_metadata_by_id(&self, anilist_id: u64) -> Result<AnimeMetadata> {
@@ -897,8 +963,11 @@ struct AniListBrowseResponseDto {
 struct AniListBrowseDataDto {
     #[serde(rename = "GenreCollection")]
     genre_collection: Vec<String>,
-    #[serde(rename = "Page")]
-    page: AniListBrowsePageDto,
+    trending: AniListBrowsePageDto,
+    popular: AniListBrowsePageDto,
+    #[serde(rename = "topRated")]
+    top_rated: AniListBrowsePageDto,
+    airing: AniListBrowsePageDto,
 }
 
 #[derive(Debug, Default, Deserialize)]

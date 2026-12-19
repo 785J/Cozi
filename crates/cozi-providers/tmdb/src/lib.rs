@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use cozi_core::{
     EngineError, HostId, MediaKind, PersonCredit, ProviderId, Result, Shelf, ShelfKey,
-    TitleDetails, TitleId, TitleSummary, VideoLink, WatchProvider,
+    TitleDetails, TitleId, TitleSummary, VideoLink, WatchProvider, WatchProviderSummary,
 };
 use cozi_network::NetClient;
 use serde::Deserialize;
@@ -56,6 +56,86 @@ impl TmdbClient {
                 .collect(),
         })
     }
+    pub async fn fetch_watch_providers(
+        &self,
+        kind: MediaKind,
+        api_key: &str,
+    ) -> Result<(Vec<WatchProviderSummary>, HostId)> {
+        let media = if kind == MediaKind::Movie {
+            "movie"
+        } else {
+            "tv"
+        };
+        let (response, host): (TmdbProviderCatalogResponse, HostId) = self
+            .fetch_with_failover(
+                &format!("/watch/providers/{media}"),
+                &[("watch_region", &self.region)],
+                api_key,
+            )
+            .await?;
+        let providers = response
+            .results
+            .into_iter()
+            .filter(|provider| provider.provider_id > 0 && !provider.provider_name.is_empty())
+            .map(|provider| WatchProviderSummary {
+                id: provider.provider_id,
+                name: provider.provider_name,
+                logo_path: provider.logo_path,
+                display_priority: provider.display_priority,
+            })
+            .collect();
+        Ok((providers, host))
+    }
+
+    pub async fn discover_watch_provider(
+        &self,
+        kind: MediaKind,
+        provider_id: u32,
+        provider_name: &str,
+        api_key: &str,
+    ) -> Result<(Shelf, HostId)> {
+        let media = if kind == MediaKind::Movie {
+            "movie"
+        } else {
+            "tv"
+        };
+        let provider_id = provider_id.to_string();
+        let (page, host): (TmdbListResponse, HostId) = self
+            .fetch_with_failover(
+                &format!("/discover/{media}"),
+                &[
+                    ("with_watch_providers", &provider_id),
+                    ("watch_region", &self.region),
+                    (
+                        "with_watch_monetization_types",
+                        "flatrate|free|ads|rent|buy",
+                    ),
+                    ("sort_by", "popularity.desc"),
+                    ("page", "1"),
+                    ("include_adult", "false"),
+                ],
+                api_key,
+            )
+            .await?;
+        let title = if kind == MediaKind::Movie {
+            format!("Popular {provider_name} Movies")
+        } else {
+            format!("Popular {provider_name} Series")
+        };
+        Ok((
+            Shelf {
+                key: ShelfKey(format!("tmdb:provider:{provider_id}:{media}")),
+                title,
+                items: page
+                    .results
+                    .into_iter()
+                    .filter_map(normalize_list_item)
+                    .collect(),
+            },
+            host,
+        ))
+    }
+
     pub async fn fetch_genres(
         &self,
         kind: MediaKind,
@@ -552,6 +632,21 @@ struct TmdbDetailsDto {
     recommendations: Option<TmdbRecommendationResponseDto>,
     #[serde(rename = "watch/providers")]
     watch_providers: Option<TmdbWatchProvidersResponseDto>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct TmdbProviderCatalogResponse {
+    results: Vec<TmdbProviderCatalogItemDto>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct TmdbProviderCatalogItemDto {
+    provider_id: u32,
+    provider_name: String,
+    logo_path: Option<String>,
+    display_priority: u32,
 }
 
 #[derive(Debug, Default, Deserialize)]

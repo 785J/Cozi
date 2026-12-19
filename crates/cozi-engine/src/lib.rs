@@ -7,6 +7,7 @@ use std::time::Duration;
 use cozi_core::{
     AnimeMediaType, Command, DiagnosticsReport, EngineConfig, EngineError, Event, ExternalRating,
     Freshness, HostId, LocalOrNetwork, MediaKind, ProviderId, RequestId, Shelf, ShelfKey, TitleId,
+    WatchProviderSummary,
 };
 use cozi_images::ImagePipeline;
 use cozi_network::NetClient;
@@ -177,6 +178,22 @@ async fn run_engine_loop(
                     handle_load_home(st, request_id).await;
                 });
             }
+            Command::LoadWatchProviders { request_id } => {
+                let st = state.clone();
+                tokio::spawn(async move {
+                    handle_load_watch_providers(st, request_id).await;
+                });
+            }
+            Command::LoadProviderCatalog {
+                request_id,
+                provider_id,
+                provider_name,
+            } => {
+                let st = state.clone();
+                tokio::spawn(async move {
+                    handle_load_provider_catalog(st, request_id, provider_id, provider_name).await;
+                });
+            }
             Command::Discover {
                 request_id,
                 kind,
@@ -251,18 +268,43 @@ async fn run_engine_loop(
             Command::LoadAnimeCatalog { request_id, genre } => {
                 let st = state.clone();
                 tokio::spawn(async move {
+                    let keys = cozi_enrichers::anilist_catalog_shelf_keys(genre.as_deref());
+                    let mut cached_shelves = Vec::new();
+                    let mut oldest_age = 0;
+                    for key in &keys {
+                        if let Ok(Some((shelf, Freshness::Cached { age_secs }))) =
+                            st.store.load_shelf(key)
+                        {
+                            oldest_age = oldest_age.max(age_secs);
+                            cached_shelves.push(shelf);
+                        }
+                    }
+                    if !cached_shelves.is_empty() {
+                        let _ = st.event_tx.send(Event::AnimeCatalogLoaded {
+                            request_id,
+                            genre: genre.clone(),
+                            shelves: Arc::from(cached_shelves),
+                            freshness: Freshness::Cached {
+                                age_secs: oldest_age,
+                            },
+                        });
+                    }
+
                     let client = cozi_enrichers::EnricherClient::new(st.net.clone());
                     match client.fetch_anilist_catalog(genre.as_deref()).await {
-                        Ok(mut shelf) => {
-                            if let Ok(items) =
-                                st.store.save_shelf(&shelf.key, &shelf.title, &shelf.items)
-                            {
-                                shelf.items = items;
+                        Ok(mut shelves) => {
+                            for shelf in &mut shelves {
+                                if let Ok(items) =
+                                    st.store.save_shelf(&shelf.key, &shelf.title, &shelf.items)
+                                {
+                                    shelf.items = items;
+                                }
                             }
                             let _ = st.event_tx.send(Event::AnimeCatalogLoaded {
                                 request_id,
                                 genre,
-                                shelves: Arc::from([shelf]),
+                                shelves: Arc::from(shelves),
+                                freshness: Freshness::Fresh,
                             });
                         }
                         Err(error) => {
@@ -391,6 +433,155 @@ async fn emit_diagnostics(state: Arc<EngineState>, request_id: RequestId) {
     let _ = state
         .event_tx
         .send(Event::Diagnostics { request_id, report });
+}
+
+async fn handle_load_watch_providers(state: Arc<EngineState>, request_id: RequestId) {
+    let Some(api_key) = cozi_secrets::get_tmdb_api_key() else {
+        let _ = state.event_tx.send(Event::Error {
+            request_id,
+            error: EngineError::InvalidApiKey {
+                provider: "tmdb".into(),
+            },
+        });
+        return;
+    };
+
+    let (movies, series) = tokio::join!(
+        state.tmdb.fetch_watch_providers(MediaKind::Movie, &api_key),
+        state
+            .tmdb
+            .fetch_watch_providers(MediaKind::Series, &api_key),
+    );
+    let mut merged = HashMap::<u32, WatchProviderSummary>::new();
+    let mut last_error = None;
+    for result in [movies, series] {
+        match result {
+            Ok((providers, host)) => {
+                *state.active_host.lock().await = host;
+                for provider in providers {
+                    merged
+                        .entry(provider.id)
+                        .and_modify(|existing| {
+                            existing.display_priority =
+                                existing.display_priority.min(provider.display_priority);
+                            if existing.logo_path.is_none() {
+                                existing.logo_path = provider.logo_path.clone();
+                            }
+                        })
+                        .or_insert(provider);
+                }
+            }
+            Err(error) => last_error = Some(error),
+        }
+    }
+
+    let mut providers = merged.into_values().collect::<Vec<_>>();
+    providers.sort_by(|left, right| {
+        left.display_priority
+            .cmp(&right.display_priority)
+            .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+    });
+    if providers.is_empty() {
+        let _ = state.event_tx.send(Event::Error {
+            request_id,
+            error: last_error.unwrap_or_else(|| {
+                EngineError::NotFound("TMDB returned no watch providers for this region".into())
+            }),
+        });
+        return;
+    }
+
+    let _ = state.event_tx.send(Event::WatchProvidersLoaded {
+        request_id,
+        providers: Arc::from(providers),
+    });
+}
+
+async fn handle_load_provider_catalog(
+    state: Arc<EngineState>,
+    request_id: RequestId,
+    provider_id: u32,
+    provider_name: String,
+) {
+    let keys = [
+        ShelfKey(format!("tmdb:provider:{provider_id}:movie")),
+        ShelfKey(format!("tmdb:provider:{provider_id}:tv")),
+    ];
+    let mut cached_shelves = Vec::new();
+    let mut oldest_age = 0u64;
+    for key in &keys {
+        if let Ok(Some((shelf, Freshness::Cached { age_secs }))) = state.store.load_shelf(key) {
+            oldest_age = oldest_age.max(age_secs);
+            cached_shelves.push(shelf);
+        }
+    }
+    if !cached_shelves.is_empty() {
+        let _ = state.event_tx.send(Event::ProviderCatalogLoaded {
+            request_id,
+            provider_id,
+            shelves: Arc::from(cached_shelves),
+            freshness: Freshness::Cached {
+                age_secs: oldest_age,
+            },
+        });
+    }
+
+    let Some(api_key) = cozi_secrets::get_tmdb_api_key() else {
+        let _ = state.event_tx.send(Event::Error {
+            request_id,
+            error: EngineError::InvalidApiKey {
+                provider: "tmdb".into(),
+            },
+        });
+        return;
+    };
+    let (movies, series) = tokio::join!(
+        state
+            .tmdb
+            .discover_watch_provider(MediaKind::Movie, provider_id, &provider_name, &api_key,),
+        state.tmdb.discover_watch_provider(
+            MediaKind::Series,
+            provider_id,
+            &provider_name,
+            &api_key,
+        ),
+    );
+
+    let mut shelves = Vec::new();
+    let mut last_error = None;
+    for result in [movies, series] {
+        match result {
+            Ok((mut shelf, host)) => {
+                *state.active_host.lock().await = host;
+                if let Ok(items) = state
+                    .store
+                    .save_shelf(&shelf.key, &shelf.title, &shelf.items)
+                {
+                    shelf.items = items;
+                }
+                if !shelf.items.is_empty() {
+                    shelves.push(shelf);
+                }
+            }
+            Err(error) => last_error = Some(error),
+        }
+    }
+
+    if shelves.is_empty() {
+        let _ = state.event_tx.send(Event::Error {
+            request_id,
+            error: last_error.unwrap_or_else(|| {
+                EngineError::NotFound(format!("no TMDB titles found for {provider_name}"))
+            }),
+        });
+        return;
+    }
+    let _ = state.event_tx.send(Event::ProviderCatalogLoaded {
+        request_id,
+        provider_id,
+        shelves: Arc::from(shelves),
+        freshness: Freshness::Fresh,
+    });
 }
 
 async fn handle_load_home(state: Arc<EngineState>, request_id: RequestId) {

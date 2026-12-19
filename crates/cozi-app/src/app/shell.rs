@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cozi_core::{
-    Command, EngineConfig, Event, Genre, ImageKey, ImageKind, MediaKind, RequestId, Shelf,
-    TitleDetails, TitleId, TitleSummary,
+    Command, EngineConfig, Event, Freshness, Genre, ImageKey, ImageKind, MediaKind, RequestId,
+    TitleDetails, TitleId, TitleSummary, WatchProviderSummary,
 };
 use cozi_engine::{Engine, EngineHandle};
 use cozi_ui::bitmap_to_slint_image_sized;
@@ -25,6 +25,7 @@ const HERO_RETRY_INTERVAL: Duration = Duration::from_secs(1);
 const HERO_RETRY_LIMIT: u8 = 5;
 const HERO_CROSSFADE_DURATION: Duration = Duration::from_millis(750);
 const HOME_PREVIEW_ITEM_LIMIT: usize = 24;
+const CATALOG_RAIL_ITEM_LIMIT: usize = 20;
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     slint::BackendSelector::new()
@@ -60,6 +61,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         handle.clone(),
     )));
     controller.borrow_mut().refresh_home();
+    controller.borrow_mut().request_watch_providers();
     controller.borrow_mut().sync(&ui);
 
     connect_callbacks(&ui, &controller);
@@ -142,12 +144,28 @@ fn connect_callbacks(ui: &MainWindow, controller: &Rc<std::cell::RefCell<AppStat
         controller.active_page = page.to_string();
         if page.to_string() == "Anime" {
             controller.request_anime_genres();
-            if controller.anime_shelves.is_empty() {
+            if controller.anime_shelves.is_empty()
+                && controller.anime_base_catalog_request.is_none()
+            {
                 controller.request_anime_catalog(None);
             }
         } else if let Some(kind) = controller.kind_for_page() {
             controller.request_genres(kind);
         }
+        controller.sync(&ui);
+    });
+
+    let provider_controller = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_watch_provider_selected(move |provider_id| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let Ok(provider_id) = u32::try_from(provider_id) else {
+            return;
+        };
+        let mut controller = provider_controller.borrow_mut();
+        controller.select_watch_provider(provider_id);
         controller.sync(&ui);
     });
 
@@ -753,6 +771,11 @@ mod native_shell {
 struct AppState {
     home: HomeState,
     home_request: Option<RequestId>,
+    watch_providers: Vec<WatchProviderSummary>,
+    watch_providers_request: Option<RequestId>,
+    selected_watch_provider: Option<WatchProviderSummary>,
+    provider_catalog_request: Option<RequestId>,
+    provider_shelves: Vec<Shelf>,
     active_page: String,
     images: ImageCache,
     requested_images: HashSet<ImageKey>,
@@ -771,9 +794,11 @@ struct AppState {
     genre_requests: HashMap<RequestId, MediaKind>,
     anime_genres: Option<Arc<[String]>>,
     anime_genres_request: Option<RequestId>,
+    anime_base_catalog_request: Option<RequestId>,
     anime_catalog_request: Option<RequestId>,
     anime_genre_filter: Option<String>,
     anime_shelves: Vec<Shelf>,
+    anime_filtered_shelves: Option<Vec<Shelf>>,
     search_query: String,
     search_results: Vec<TitleSummary>,
     search_request: Option<RequestId>,
@@ -794,6 +819,11 @@ impl AppState {
         Self {
             home: HomeState::default(),
             home_request: None,
+            watch_providers: Vec::new(),
+            watch_providers_request: None,
+            selected_watch_provider: None,
+            provider_catalog_request: None,
+            provider_shelves: Vec::new(),
             active_page: "Home".to_string(),
             images: ImageCache::default(),
             requested_images: HashSet::new(),
@@ -812,9 +842,11 @@ impl AppState {
             genre_requests: HashMap::new(),
             anime_genres: None,
             anime_genres_request: None,
+            anime_base_catalog_request: None,
             anime_catalog_request: None,
             anime_genre_filter: None,
             anime_shelves: Vec::new(),
+            anime_filtered_shelves: None,
             search_query: String::new(),
             search_results: Vec::new(),
             search_request: None,
@@ -841,6 +873,12 @@ impl AppState {
             if self.home_request == Some(*request_id) {
                 self.home_request = None;
             }
+            if self.watch_providers_request == Some(*request_id) {
+                self.watch_providers_request = None;
+            }
+            if self.provider_catalog_request == Some(*request_id) {
+                self.provider_catalog_request = None;
+            }
             if let Some((title_id, include_external_ratings)) =
                 self.detail_requests.remove(request_id)
             {
@@ -852,6 +890,9 @@ impl AppState {
             self.genre_requests.remove(request_id);
             if self.anime_genres_request == Some(*request_id) {
                 self.anime_genres_request = None;
+            }
+            if self.anime_base_catalog_request == Some(*request_id) {
+                self.anime_base_catalog_request = None;
             }
             if self.anime_catalog_request == Some(*request_id) {
                 self.anime_catalog_request = None;
@@ -899,11 +940,51 @@ impl AppState {
                 request_id,
                 genre,
                 shelves,
+                freshness,
             } => {
-                if self.anime_catalog_request == Some(request_id) {
-                    self.anime_catalog_request = None;
-                    self.anime_genre_filter = genre;
+                if genre.is_none() && self.anime_base_catalog_request == Some(request_id) {
+                    if freshness == Freshness::Fresh {
+                        self.anime_base_catalog_request = None;
+                    }
                     self.anime_shelves = shelves.to_vec();
+                    return true;
+                }
+                if genre.is_some() && self.anime_catalog_request == Some(request_id) {
+                    if freshness == Freshness::Fresh {
+                        self.anime_catalog_request = None;
+                    }
+                    self.anime_filtered_shelves = Some(shelves.to_vec());
+                    return true;
+                }
+                false
+            }
+            Event::WatchProvidersLoaded {
+                request_id,
+                providers,
+            } => {
+                if self.watch_providers_request == Some(request_id) {
+                    self.watch_providers_request = None;
+                    self.watch_providers = providers.to_vec();
+                    return true;
+                }
+                false
+            }
+            Event::ProviderCatalogLoaded {
+                request_id,
+                provider_id,
+                shelves,
+                freshness,
+            } => {
+                if self.provider_catalog_request == Some(request_id)
+                    && self
+                        .selected_watch_provider
+                        .as_ref()
+                        .is_some_and(|provider| provider.id == provider_id)
+                {
+                    if freshness == Freshness::Fresh {
+                        self.provider_catalog_request = None;
+                    }
+                    self.provider_shelves = shelves.to_vec();
                     return true;
                 }
                 false
@@ -931,6 +1012,7 @@ impl AppState {
                     ImageKind::Backdrop if key.size_bucket == "original" => None,
                     ImageKind::Backdrop => Some((1280, 720)),
                     ImageKind::Logo => Some((1000, 500)),
+                    ImageKind::ProviderLogo => Some((300, 300)),
                     ImageKind::Profile | ImageKind::Still => None,
                 };
                 match bitmap_to_slint_image_sized(&bitmap, target_size) {
@@ -985,15 +1067,19 @@ impl AppState {
         let catalog_page = self.active_page == "Home"
             || self.kind_for_page().is_some()
             || self.active_page == "Trending";
-        let content_loading = shelves.is_empty()
-            && ((self.active_page == "Anime" && self.anime_catalog_request.is_some())
-                || genre_loading
-                || (catalog_page && self.home_request.is_some()));
+        let anime_catalog_loading = self.active_page == "Anime"
+            && shelves.is_empty()
+            && (self.anime_base_catalog_request.is_some() || self.anime_catalog_request.is_some());
+        let provider_catalog_loading = self.active_page == "Home"
+            && self.selected_watch_provider.is_some()
+            && self.provider_catalog_request.is_some();
+        let content_loading = anime_catalog_loading
+            || (shelves.is_empty()
+                && (genre_loading
+                    || provider_catalog_loading
+                    || (catalog_page && self.home_request.is_some())));
         ui.set_content_loading(content_loading);
-        let slides = shelves
-            .first()
-            .map(|shelf| shelf.items.iter().take(10).collect::<Vec<_>>())
-            .unwrap_or_default();
+        let slides = self.hero_slides();
         let active_index = self.hero_index.checked_rem(slides.len()).unwrap_or(0);
         let preview_source: &[Shelf] = if self.active_page != "Home" {
             &[]
@@ -1016,8 +1102,51 @@ impl AppState {
             .cloned()
             .collect::<Vec<_>>();
 
+        let provider_image_keys = self
+            .watch_providers
+            .iter()
+            .filter_map(|provider| {
+                provider.logo_path.as_ref().map(|path| ImageKey {
+                    provider: cozi_core::ProviderId::Tmdb,
+                    path: path.clone(),
+                    kind: ImageKind::ProviderLogo,
+                    size_bucket: "w92".to_string(),
+                })
+            })
+            .collect::<Vec<_>>();
+        for key in provider_image_keys {
+            self.request_image(key);
+        }
+
+        let provider_models = self
+            .watch_providers
+            .iter()
+            .map(|provider| {
+                let image_key = provider.logo_path.as_ref().map(|path| ImageKey {
+                    provider: cozi_core::ProviderId::Tmdb,
+                    path: path.clone(),
+                    kind: ImageKind::ProviderLogo,
+                    size_bucket: "w92".to_string(),
+                });
+                let logo = image_key.as_ref().and_then(|key| self.images.get(key));
+                WatchProviderModel {
+                    id: provider.id as i32,
+                    name: provider.name.clone().into(),
+                    has_logo: logo.is_some(),
+                    logo: logo.unwrap_or_default(),
+                }
+            })
+            .collect::<Vec<_>>();
+        ui.set_watch_providers(ModelRc::new(VecModel::from(provider_models)));
+        ui.set_selected_watch_provider(
+            self.selected_watch_provider
+                .as_ref()
+                .map(|provider| provider.id as i32)
+                .unwrap_or_default(),
+        );
+
         for shelf in &shelves {
-            for item in shelf.items.iter().take(10) {
+            for item in shelf.items.iter().take(CATALOG_RAIL_ITEM_LIMIT) {
                 if let Some(key) = image_key(item, ImageKind::Poster, "w342") {
                     self.request_image(key);
                 }
@@ -1041,7 +1170,7 @@ impl AppState {
 
         if !slides.is_empty() {
             for index in [active_index, (active_index + 1) % slides.len()] {
-                if let Some(key) = image_key(slides[index], ImageKind::Backdrop, "original") {
+                if let Some(key) = image_key(&slides[index], ImageKind::Backdrop, "original") {
                     self.request_image(key);
                 }
                 self.request_details(slides[index].id, false);
@@ -1055,7 +1184,7 @@ impl AppState {
                 let items = shelf
                     .items
                     .iter()
-                    .take(10)
+                    .take(CATALOG_RAIL_ITEM_LIMIT)
                     .map(|item| self.media_model(item, false))
                     .collect::<Vec<_>>();
                 ShelfModel {
@@ -1156,7 +1285,7 @@ impl AppState {
             .collect::<Vec<_>>();
         ui.set_continue_items(ModelRc::new(VecModel::from(continue_items)));
 
-        let featured = slides.get(active_index).copied();
+        let featured = slides.get(active_index);
         ui.set_has_featured(featured.is_some());
         if let Some(item) = featured {
             ui.set_featured_item(self.media_model(item, true));
@@ -1367,9 +1496,92 @@ impl AppState {
         }
     }
 
+    fn home_hero_items(&self, shelf_key: &str, kind: MediaKind) -> Vec<TitleSummary> {
+        let matching_shelf = self
+            .home
+            .shelves
+            .iter()
+            .find(|shelf| shelf.key.0 == shelf_key)
+            .map(|shelf| {
+                shelf
+                    .items
+                    .iter()
+                    .filter(|item| item.kind == kind)
+                    .take(10)
+                    .cloned()
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        if !matching_shelf.is_empty() {
+            return matching_shelf;
+        }
+
+        self.home
+            .shelves
+            .iter()
+            .flat_map(|shelf| shelf.items.iter())
+            .filter(|item| item.kind == kind)
+            .take(10)
+            .cloned()
+            .collect()
+    }
+
+    fn hero_slides(&self) -> Vec<TitleSummary> {
+        match self.active_page.as_str() {
+            "Home" => {
+                let movies = self.home_hero_items("tmdb:movie:popular", MediaKind::Movie);
+                let series = self.home_hero_items("tmdb:tv:popular", MediaKind::Series);
+                let mut slides = Vec::with_capacity(movies.len() + series.len());
+                for index in 0..10 {
+                    if let Some(movie) = movies.get(index) {
+                        slides.push(movie.clone());
+                    }
+                    if let Some(show) = series.get(index) {
+                        slides.push(show.clone());
+                    }
+                }
+                if slides.is_empty() {
+                    self.home
+                        .shelves
+                        .iter()
+                        .find(|shelf| shelf.key.0 == "tmdb:trending:all:week")
+                        .map(|shelf| shelf.items.iter().take(10).cloned().collect())
+                        .unwrap_or_default()
+                } else {
+                    slides
+                }
+            }
+            "Movies" => self.home_hero_items("tmdb:movie:popular", MediaKind::Movie),
+            "TV" => self.home_hero_items("tmdb:tv:popular", MediaKind::Series),
+            "Anime" => self
+                .anime_shelves
+                .first()
+                .map(|shelf| shelf.items.iter().take(10).cloned().collect())
+                .unwrap_or_default(),
+            "Trending" => self
+                .home
+                .shelves
+                .iter()
+                .find(|shelf| shelf.key.0 == "tmdb:trending:all:week")
+                .map(|shelf| shelf.items.iter().take(10).cloned().collect())
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        }
+    }
+
     fn shelves_for_page(&self) -> Vec<Shelf> {
         if self.active_page == "Anime" {
+            if self.anime_genre_filter.is_some() {
+                return self
+                    .anime_filtered_shelves
+                    .as_deref()
+                    .map(|shelves| pages::shelves("Anime", shelves))
+                    .unwrap_or_default();
+            }
             return pages::shelves("Anime", &self.anime_shelves);
+        }
+        if self.active_page == "Home" && self.selected_watch_provider.is_some() {
+            return self.provider_shelves.clone();
         }
         if let Some((kind, _, _, result)) = self
             .genre_filter
@@ -1381,6 +1593,48 @@ impl AppState {
         }
 
         pages::shelves(&self.active_page, &self.home.shelves)
+    }
+
+    fn request_watch_providers(&mut self) {
+        if !self.watch_providers.is_empty() || self.watch_providers_request.is_some() {
+            return;
+        }
+        let request_id = self.next_request_id();
+        self.watch_providers_request = Some(request_id);
+        if let Err(error) = self.handle.send(Command::LoadWatchProviders { request_id }) {
+            self.watch_providers_request = None;
+            tracing::warn!(%error, "could not request TMDB watch providers");
+        }
+    }
+
+    fn select_watch_provider(&mut self, provider_id: u32) {
+        let Some(provider) = self
+            .watch_providers
+            .iter()
+            .find(|provider| provider.id == provider_id)
+            .cloned()
+        else {
+            return;
+        };
+        if self
+            .selected_watch_provider
+            .as_ref()
+            .is_some_and(|selected| selected.id == provider_id)
+        {
+            return;
+        }
+        self.selected_watch_provider = Some(provider.clone());
+        self.provider_shelves.clear();
+        let request_id = self.next_request_id();
+        self.provider_catalog_request = Some(request_id);
+        if let Err(error) = self.handle.send(Command::LoadProviderCatalog {
+            request_id,
+            provider_id,
+            provider_name: provider.name,
+        }) {
+            self.provider_catalog_request = None;
+            tracing::warn!(%error, provider_id, "could not request provider catalog");
+        }
     }
 
     fn request_genres(&mut self, kind: MediaKind) {
@@ -1457,21 +1711,36 @@ impl AppState {
 
     fn request_anime_catalog(&mut self, genre: Option<String>) {
         let request_id = self.next_request_id();
-        self.anime_catalog_request = Some(request_id);
-        if let Err(error) = self
-            .handle
-            .send(Command::LoadAnimeCatalog { request_id, genre })
-        {
-            self.anime_catalog_request = None;
+        if genre.is_some() {
+            self.anime_catalog_request = Some(request_id);
+            self.anime_filtered_shelves = None;
+        } else {
+            self.anime_base_catalog_request = Some(request_id);
+        }
+        if let Err(error) = self.handle.send(Command::LoadAnimeCatalog {
+            request_id,
+            genre: genre.clone(),
+        }) {
+            if genre.is_some() {
+                self.anime_catalog_request = None;
+            } else {
+                self.anime_base_catalog_request = None;
+            }
             tracing::warn!(%error, "could not request AniList catalog");
         }
     }
 
     fn select_genre(&mut self, genre: &str) {
         if self.active_page == "Anime" {
-            let genre = (genre != "all").then(|| genre.to_string());
-            self.anime_genre_filter = genre.clone();
-            self.request_anime_catalog(genre);
+            if genre == "all" {
+                self.anime_genre_filter = None;
+                self.anime_filtered_shelves = None;
+                self.anime_catalog_request = None;
+            } else {
+                let genre = genre.to_string();
+                self.anime_genre_filter = Some(genre.clone());
+                self.request_anime_catalog(Some(genre));
+            }
             return;
         }
         let Some(kind) = self.kind_for_page() else {
@@ -1513,12 +1782,7 @@ impl AppState {
         self.search_results
             .iter()
             .find(|item| item.id == title_id)
-            .or_else(|| {
-                self.anime_shelves
-                    .iter()
-                    .flat_map(|shelf| shelf.items.iter())
-                    .find(|item| item.id == title_id)
-            })
+            .or_else(|| self.anime_summary(title_id))
             .or_else(|| {
                 self.home
                     .shelves
@@ -1531,6 +1795,7 @@ impl AppState {
     fn anime_summary(&self, title_id: TitleId) -> Option<&TitleSummary> {
         self.anime_shelves
             .iter()
+            .chain(self.anime_filtered_shelves.iter().flatten())
             .flat_map(|shelf| shelf.items.iter())
             .find(|item| item.id == title_id)
     }
@@ -1606,17 +1871,13 @@ impl AppState {
     }
 
     fn advance_hero(&mut self) -> bool {
-        let shelves = self.shelves_for_page();
-        let Some(shelf) = shelves.first() else {
-            return true;
-        };
-        let slides: Vec<_> = shelf.items.iter().take(10).collect();
+        let slides = self.hero_slides();
         if slides.len() < 2 {
             return true;
         }
         let current = self.hero_index % slides.len();
         let next = (current + 1) % slides.len();
-        let next_key = image_key(slides[next], ImageKind::Backdrop, "original");
+        let next_key = image_key(&slides[next], ImageKind::Backdrop, "original");
         if let Some(key) = next_key.as_ref()
             && !self.images.contains(key)
             && self.hero_retries < HERO_RETRY_LIMIT
@@ -1624,7 +1885,7 @@ impl AppState {
             self.request_image(key.clone());
             return false;
         }
-        self.previous_hero_backdrop = image_key(slides[current], ImageKind::Backdrop, "original")
+        self.previous_hero_backdrop = image_key(&slides[current], ImageKind::Backdrop, "original")
             .and_then(|key| self.images.get(&key));
         self.hero_index = self.hero_index.wrapping_add(1);
         self.transition_title = Some(slides[next].id);
@@ -1644,7 +1905,7 @@ impl AppState {
 
     fn retain_active_hero_images(
         &mut self,
-        slides: &[&TitleSummary],
+        slides: &[TitleSummary],
         active_index: usize,
         preview_items: &[TitleSummary],
     ) {
@@ -1652,7 +1913,7 @@ impl AppState {
         let mut hero_images = HashSet::new();
         if !slides.is_empty() {
             for index in [active_index, (active_index + 1) % slides.len()] {
-                let item = slides[index];
+                let item = &slides[index];
                 hero_ids.insert(item.id);
                 if let Some(key) = image_key(item, ImageKind::Backdrop, "original") {
                     hero_images.insert(key);

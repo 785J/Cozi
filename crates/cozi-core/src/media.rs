@@ -193,6 +193,14 @@ pub struct VideoLink {
     pub official: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchProviderSummary {
+    pub id: u32,
+    pub name: String,
+    pub logo_path: Option<String>,
+    pub display_priority: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WatchProvider {
     pub provider: ProviderId,

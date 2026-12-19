@@ -1,5 +1,5 @@
 import { Theme } from "../../cozi-theme/ui/theme.slint";
-import { ContinueSummary, MediaSummary, ShelfModel } from "../../cozi-ui/ui/models.slint";
+import { ContinueSummary, MediaSummary, ShelfModel, WatchProviderModel } from "../../cozi-ui/ui/models.slint";
 import { Sidebar } from "../../cozi-ui/ui/components/sidebar.slint";
 import { TopBar } from "../../cozi-ui/ui/components/top_bar.slint";
 import { HeroBanner } from "../../cozi-ui/ui/components/hero_banner.slint";
@@ -129,14 +129,23 @@ component ContinueHistoryRail inherits Rectangle {
         vertical-alignment: center;
     }
 
-    Flickable {
+    flick := Flickable {
         x: 0;
         y: 44px;
         width: 100%;
         height: root.card-height;
+        content-width: max(
+            self.width,
+            root.items.length * (root.card-width + 14px) - 14px
+        );
+        content-height: root.card-height;
         interactive: true;
 
         HorizontalLayout {
+            width: max(
+                parent.width,
+                root.items.length * (root.card-width + 14px) - 14px
+            );
             height: parent.height;
             spacing: 14px;
             for item in root.items: ContinueCard {
@@ -145,6 +154,131 @@ component ContinueHistoryRail inherits Rectangle {
                 card-height: root.card-height;
                 skeleton-phase: root.skeleton-phase;
                 play-requested(id) => { root.play-requested(id); }
+                scroll-requested(delta) => {
+                    flick.content-x = min(
+                        0px,
+                        max(
+                            -(flick.content-width - flick.width),
+                            flick.content-x + delta
+                        )
+                    );
+                }
+            }
+        }
+    }
+}
+
+component WatchProviderRail inherits Rectangle {
+    in property <[WatchProviderModel]> items: [];
+    in property <int> selected-provider-id: 0;
+    callback provider-selected(int);
+
+    private property <length> item-width: 112px;
+    private property <length> item-height: 132px;
+
+    width: 100%;
+    height: 184px;
+    background: transparent;
+    clip: false;
+
+    Text {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 32px;
+        text: "Browse by Provider";
+        color: Theme.textPrimary;
+        font-size: 24px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+
+    flick := Flickable {
+        x: 0;
+        y: 42px;
+        width: 100%;
+        height: root.item-height;
+        content-width: max(
+            self.width,
+            root.items.length * (root.item-width + 10px) - 10px
+        );
+        content-height: root.item-height;
+        interactive: true;
+
+        HorizontalLayout {
+            width: max(
+                parent.width,
+                root.items.length * (root.item-width + 10px) - 10px
+            );
+            height: parent.height;
+            spacing: 10px;
+            for provider in root.items: Rectangle {
+                width: root.item-width;
+                height: root.item-height;
+                background: transparent;
+
+                Rectangle {
+                    x: 2px;
+                    y: 0;
+                    width: 100px;
+                    height: 100px;
+                    border-radius: 18px;
+                    border-width: root.selected-provider-id == provider.id ? 2px : 1px;
+                    border-color: root.selected-provider-id == provider.id ? Theme.luminous : Theme.borderSubtle;
+                    background: Theme.bgSurface;
+                    clip: true;
+
+                    if (provider.has-logo): Image {
+                        x: 8px;
+                        y: 8px;
+                        width: 84px;
+                        height: 84px;
+                        source: provider.logo;
+                        image-fit: contain;
+                    }
+                    if (!provider.has-logo): Text {
+                        width: 100%;
+                        height: 100%;
+                        text: "TV";
+                        color: Theme.textPrimary;
+                        font-size: 32px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Text {
+                    x: 0;
+                    y: 104px;
+                    width: root.item-width;
+                    height: 28px;
+                    text: provider.name;
+                    color: root.selected-provider-id == provider.id ? Theme.textPrimary : Theme.textSecondary;
+                    font-size: 12px;
+                    font-weight: root.selected-provider-id == provider.id ? 700 : 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+
+                TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    mouse-cursor: pointer;
+                    scroll-event(event) => {
+                        flick.content-x = min(
+                            0px,
+                            max(
+                                -(flick.content-width - flick.width),
+                                flick.content-x + event.delta-y
+                            )
+                        );
+                        return accept;
+                    }
+                    clicked => { root.provider-selected(provider.id); }
+                }
             }
         }
     }
@@ -157,6 +291,8 @@ export component MainWindow inherits Window {
 
     in-out property <string> active-page: "Home";
     in-out property <[ShelfModel]> shelves: [];
+    in-out property <[WatchProviderModel]> watch-providers: [];
+    in-out property <int> selected-watch-provider: 0;
     in-out property <[ContinueSummary]> continue-items: [];
     in-out property <MediaSummary> featured-item;
     in-out property <bool> has-detail: false;
@@ -214,6 +350,7 @@ export component MainWindow inherits Window {
     in-out property <bool> native-maximize-hovered: false;
     callback page-selected(string);
     callback genre-selected(string);
+    callback watch-provider-selected(int);
     callback search-requested(string);
     callback search-filter-selected(string);
     callback clear-recent-searches();
@@ -371,6 +508,18 @@ export component MainWindow inherits Window {
                                 wrap: word-wrap;
                                 overflow: elide;
                             }
+                        }
+                    }
+
+                    if (root.active-page == "Home" && root.watch-providers.length > 0): VerticalLayout {
+                        width: parent.width;
+                        padding-left: 76px;
+                        padding-right: 24px;
+                        WatchProviderRail {
+                            width: 100%;
+                            items: root.watch-providers;
+                            selected-provider-id: root.selected-watch-provider;
+                            provider-selected(id) => { root.watch-provider-selected(id); }
                         }
                     }
 
