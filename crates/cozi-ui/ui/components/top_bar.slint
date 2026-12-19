@@ -5,6 +5,7 @@ export component TopBar inherits Rectangle {
     in property <bool> native-maximize-hovered: false;
     in property <bool> custom-titlebar: false;
     in property <bool> show-search: false;
+    in property <length> search-center-offset: 0px;
     in property <bool> search-open: false;
     in property <string> search-query: "";
     callback search-open-requested();
@@ -29,7 +30,7 @@ export component TopBar inherits Rectangle {
 
     search := Rectangle {
         visible: root.show-search;
-        x: (parent.width - self.width) / 2;
+        x: (parent.width - self.width) / 2 + root.search-center-offset;
         y: 8px;
         width: min(root.search-open ? 480px : 380px, max(220px, min(parent.width * 0.35, parent.width - 170px)));
         height: 44px;
@@ -60,7 +61,7 @@ export component TopBar inherits Rectangle {
             y: 0;
             width: max(0px, parent.width - 104px);
             height: 100%;
-            text: "Search films, series, and anime";
+            text: root.search-query == "" ? "Search films, series, and anime" : root.search-query;
             color: search-touch.has-hover ? Theme.textPrimary : Theme.textSecondary;
             font-size: 15px;
             vertical-alignment: center;

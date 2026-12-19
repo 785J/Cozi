@@ -224,7 +224,7 @@ fn connect_callbacks(ui: &MainWindow, controller: &Rc<std::cell::RefCell<AppStat
         idle_timer.stop();
         let weak = weak.clone();
         let controller = Rc::clone(&idle_controller);
-        idle_timer.start(TimerMode::SingleShot, Duration::from_secs(4), move || {
+        idle_timer.start(TimerMode::SingleShot, Duration::from_secs(5), move || {
             let Some(ui) = weak.upgrade() else {
                 return;
             };

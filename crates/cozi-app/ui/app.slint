@@ -532,7 +532,7 @@ export component MainWindow inherits Window {
             }
         }
 
-        key-pressed(event) => {
+        capture-key-pressed(event) => {
             if (root.active-page == "Settings" && event.text == "/") {
                 root.settings-search-focus-requested = true;
                 EventResult.accept
@@ -954,9 +954,11 @@ export component MainWindow inherits Window {
             maximized: root.window-maximized;
             native-maximize-hovered: root.native-maximize-hovered;
             custom-titlebar: root.custom-titlebar;
-            show-search: root.active-page != "Onboarding"
-                && (root.active-page != "Settings" || root.quick-search-visible);
-            search-open: root.quick-search-visible || root.active-page == "Search";
+            search-center-offset: 38px;
+            show-search: root.active-page == "Search"
+                || root.active-page == "Home"
+                || root.quick-search-visible;
+            search-open: root.quick-search-visible;
             search-query: root.quick-search-visible ? root.quick-search-query : root.search-query;
             search-open-requested => {
                 if (root.active-page != "Search") {
