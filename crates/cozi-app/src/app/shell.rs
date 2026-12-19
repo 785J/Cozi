@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use cozi_core::{
     Command, EngineConfig, Event, Freshness, Genre, ImageKey, ImageKind, MediaKind, RequestId,
-    TitleDetails, TitleId, TitleSummary, WatchProviderSummary,
+    Shelf, TitleDetails, TitleId, TitleSummary, WatchProviderSummary,
 };
 use cozi_engine::{Engine, EngineHandle};
 use cozi_ui::bitmap_to_slint_image_sized;
