@@ -1033,10 +1033,115 @@ impl Store {
              DELETE FROM titles;
              DELETE FROM http_cache;
              DELETE FROM image_files;
+             DELETE FROM id_map;
+             DELETE FROM anime_episode_cache;
+             DELETE FROM anime_dataset_state;
              PRAGMA wal_checkpoint(TRUNCATE);",
         )
         .map_err(|e| EngineError::Storage(e.to_string()))?;
+        drop(conn);
+
+        let images_dir = self.paths.cache_dir.join("images");
+        if images_dir.exists() {
+            std::fs::remove_dir_all(&images_dir)
+                .map_err(|error| EngineError::Storage(format!("remove image cache: {error}")))?;
+        }
+        std::fs::create_dir_all(&images_dir)
+            .map_err(|error| EngineError::Storage(format!("recreate image cache: {error}")))?;
         Ok(())
+    }
+
+    pub fn load_recent_searches(&self) -> Result<Vec<String>> {
+        let conn = self
+            .user_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("user lock poisoned".into()))?;
+        let mut statement = conn
+            .prepare(
+                "SELECT query FROM recent_searches ORDER BY searched_at DESC, rowid DESC LIMIT 12",
+            )
+            .map_err(|error| EngineError::Storage(error.to_string()))?;
+        let rows = statement
+            .query_map([], |row| row.get(0))
+            .map_err(|error| EngineError::Storage(error.to_string()))?;
+        rows.collect::<std::result::Result<Vec<String>, _>>()
+            .map_err(|error| EngineError::Storage(error.to_string()))
+    }
+
+    pub fn record_recent_search(&self, query: &str) -> Result<Vec<String>> {
+        let query = query.trim();
+        if query.chars().count() < 2 {
+            return self.load_recent_searches();
+        }
+        let query = query.chars().take(160).collect::<String>();
+        let mut conn = self
+            .user_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("user lock poisoned".into()))?;
+        let tx = conn
+            .transaction()
+            .map_err(|error| EngineError::Storage(error.to_string()))?;
+        let searched_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as i64;
+        tx.execute(
+            "INSERT INTO recent_searches (query, searched_at) VALUES (?1, ?2)
+             ON CONFLICT(query) DO UPDATE SET query = excluded.query, searched_at = excluded.searched_at",
+            params![query, searched_at],
+        )
+        .map_err(|error| EngineError::Storage(error.to_string()))?;
+        tx.execute(
+            "DELETE FROM recent_searches
+             WHERE query NOT IN (
+                 SELECT query FROM recent_searches
+                 ORDER BY searched_at DESC, rowid DESC LIMIT 12
+             )",
+            [],
+        )
+        .map_err(|error| EngineError::Storage(error.to_string()))?;
+        let searches = {
+            let mut statement = tx
+                .prepare(
+                    "SELECT query FROM recent_searches ORDER BY searched_at DESC, rowid DESC LIMIT 12",
+                )
+                .map_err(|error| EngineError::Storage(error.to_string()))?;
+            let rows = statement
+                .query_map([], |row| row.get(0))
+                .map_err(|error| EngineError::Storage(error.to_string()))?;
+            rows.collect::<std::result::Result<Vec<String>, _>>()
+                .map_err(|error| EngineError::Storage(error.to_string()))?
+        };
+        tx.commit()
+            .map_err(|error| EngineError::Storage(error.to_string()))?;
+        Ok(searches)
+    }
+
+    pub fn clear_recent_searches(&self) -> Result<Vec<String>> {
+        let conn = self
+            .user_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("user lock poisoned".into()))?;
+        conn.execute("DELETE FROM recent_searches", [])
+            .map_err(|error| EngineError::Storage(error.to_string()))?;
+        Ok(Vec::new())
+    }
+
+    pub fn clear_user_data(&self) -> Result<()> {
+        let conn = self
+            .user_conn
+            .lock()
+            .map_err(|_| EngineError::Storage("user lock poisoned".into()))?;
+        conn.execute_batch(
+            "DELETE FROM user_library;
+             DELETE FROM watch_progress;
+             DELETE FROM anime_overrides;
+             DELETE FROM onboarding_seed_titles;
+             DELETE FROM onboarding_profile;
+             DELETE FROM recent_searches;
+             PRAGMA wal_checkpoint(TRUNCATE);",
+        )
+        .map_err(|error| EngineError::Storage(error.to_string()))
     }
 
     pub fn checkpoint(&self) {
@@ -1119,6 +1224,39 @@ mod tests {
         store.save_details(title_id, &details, -10).unwrap();
         assert!(store.load_details(title_id).unwrap().is_none());
 
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn recent_searches_are_trimmed_deduplicated_bounded_and_clearable() {
+        let tmp =
+            std::env::temp_dir().join(format!("cozi_search_history_test_{}", std::process::id()));
+        let paths = StoragePaths::resolve(Some(&tmp), Some(&tmp)).unwrap();
+        let store = Store::open(paths).unwrap();
+
+        assert_eq!(
+            store.record_recent_search("  Matrix  ").unwrap(),
+            vec!["Matrix"]
+        );
+        assert_eq!(
+            store.record_recent_search("matrix").unwrap(),
+            vec!["matrix"]
+        );
+        for index in 0..14 {
+            store
+                .record_recent_search(&format!("Search {index}"))
+                .unwrap();
+        }
+        let searches = store.load_recent_searches().unwrap();
+        assert_eq!(searches.len(), 12);
+        assert_eq!(searches[0], "Search 13");
+
+        store.clear_recent_searches().unwrap();
+        assert!(store.load_recent_searches().unwrap().is_empty());
+        store.record_recent_search("Privacy test").unwrap();
+        store.clear_user_data().unwrap();
+        assert!(store.load_recent_searches().unwrap().is_empty());
+        drop(store);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

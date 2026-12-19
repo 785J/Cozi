@@ -9,6 +9,7 @@ export component MediaRail inherits Rectangle {
     callback info-requested(string);
     callback add-requested(string);
     callback play-requested(string);
+    callback search-requested(string);
     callback view-all-requested(string);
 
     width: 100%;
@@ -129,6 +130,7 @@ export component MediaRail inherits Rectangle {
                     info-requested(id) => { root.info-requested(id); }
                     add-requested(id) => { root.add-requested(id); }
                     play-requested(id) => { root.play-requested(id); }
+                    search-requested(query) => { root.search-requested(query); }
                 }
             }
         }

@@ -55,6 +55,7 @@ reqwest = { version = "0.13", default-features = false, features = [
 # Storage
 rusqlite = { version = "0.44", features = ["bundled", "backup"] }
 directories = "6"
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal"] }
 
 # Image Pipeline
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }

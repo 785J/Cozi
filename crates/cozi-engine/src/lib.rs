@@ -163,10 +163,58 @@ async fn run_engine_loop(
                 state.store.checkpoint();
                 break;
             }
-            Command::SetTmdbApiKey { key } => {
-                if let Err(e) = cozi_secrets::set_tmdb_api_key(&key) {
-                    warn!(error = %e, "failed to store TMDB key");
+            Command::SetTmdbApiKey { request_id, key } => {
+                match cozi_secrets::set_tmdb_api_key(&key) {
+                    Ok(()) => {
+                        let _ = state.event_tx.send(Event::TmdbApiKeySaved { request_id });
+                    }
+                    Err(error) => {
+                        warn!(%error, "failed to store TMDB key");
+                        let _ = state.event_tx.send(Event::Error { request_id, error });
+                    }
                 }
+            }
+            Command::SetServiceSecret {
+                request_id,
+                env_name,
+                value,
+            } => match cozi_secrets::set_secret_from_env_name(&env_name, &value) {
+                Ok(()) => {
+                    let _ = state.event_tx.send(Event::ServiceSecretSaved {
+                        request_id,
+                        env_name,
+                    });
+                }
+                Err(error) => {
+                    warn!(%error, env_name, "failed to store provider credential");
+                    let _ = state.event_tx.send(Event::Error { request_id, error });
+                }
+            },
+            Command::ClearCache { request_id } => {
+                let st = state.clone();
+                tokio::spawn(async move {
+                    match st.images.clear_cache().await {
+                        Ok(()) => {
+                            let _ = st.event_tx.send(Event::CacheCleared { request_id });
+                        }
+                        Err(error) => {
+                            let _ = st.event_tx.send(Event::Error { request_id, error });
+                        }
+                    }
+                });
+            }
+            Command::DeleteUserData { request_id } => {
+                let st = state.clone();
+                tokio::spawn(async move {
+                    match st.store.clear_user_data() {
+                        Ok(()) => {
+                            let _ = st.event_tx.send(Event::UserDataDeleted { request_id });
+                        }
+                        Err(error) => {
+                            let _ = st.event_tx.send(Event::Error { request_id, error });
+                        }
+                    }
+                });
             }
             Command::Diagnostics { request_id } => {
                 let st = state.clone();
@@ -434,6 +482,45 @@ async fn run_engine_loop(
                 let st = state.clone();
                 handle_search(st, request_id, query).await;
             }
+            Command::LoadRecentSearches { request_id } => {
+                match state.store.load_recent_searches() {
+                    Ok(searches) => {
+                        let _ = state.event_tx.send(Event::RecentSearchesLoaded {
+                            request_id,
+                            searches: Arc::from(searches),
+                        });
+                    }
+                    Err(error) => {
+                        let _ = state.event_tx.send(Event::Error { request_id, error });
+                    }
+                }
+            }
+            Command::RecordRecentSearch { request_id, query } => {
+                match state.store.record_recent_search(&query) {
+                    Ok(searches) => {
+                        let _ = state.event_tx.send(Event::RecentSearchesChanged {
+                            request_id,
+                            searches: Arc::from(searches),
+                        });
+                    }
+                    Err(error) => {
+                        let _ = state.event_tx.send(Event::Error { request_id, error });
+                    }
+                }
+            }
+            Command::ClearRecentSearches { request_id } => {
+                match state.store.clear_recent_searches() {
+                    Ok(searches) => {
+                        let _ = state.event_tx.send(Event::RecentSearchesChanged {
+                            request_id,
+                            searches: Arc::from(searches),
+                        });
+                    }
+                    Err(error) => {
+                        let _ = state.event_tx.send(Event::Error { request_id, error });
+                    }
+                }
+            }
             Command::RequestImage { key, priority: _ } => {
                 let st = state.clone();
                 tokio::spawn(async move {
@@ -531,6 +618,7 @@ async fn emit_diagnostics(state: Arc<EngineState>, request_id: RequestId) {
         fts5_available: stats.fts5_available,
         tmdb_key_configured: cozi_secrets::get_tmdb_api_key().is_some(),
         configured_providers: cozi_secrets::configured_provider_names(),
+        configured_secrets: cozi_secrets::configured_secret_env_names(),
         active_tmdb_host,
         host_health,
         cached_titles: stats.cached_titles,

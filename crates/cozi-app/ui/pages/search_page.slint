@@ -33,6 +33,32 @@ component SearchFilter inherits Rectangle {
     }
 }
 
+component SearchHistoryChip inherits Rectangle {
+    in property <string> query;
+    callback clicked(string);
+
+    width: 128px;
+    height: 28px;
+    border-radius: 14px;
+    background: Theme.bgSurface;
+    Text {
+        x: 10px;
+        width: parent.width - 20px;
+        height: 100%;
+        text: root.query;
+        color: Theme.textSecondary;
+        font-size: 11px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(root.query); }
+    }
+}
+
 component PopularSearchCard inherits Rectangle {
     in property <MediaSummary> item;
     in property <length> card-width;
@@ -42,8 +68,8 @@ component PopularSearchCard inherits Rectangle {
     in-out property <bool> hovered: false;
 
     width: root.card-width;
-    height: 128px;
-    border-radius: 14px;
+    height: 88px;
+    border-radius: 10px;
     border-width: 1px;
     border-color: root.hovered ? Theme.luminous.with-alpha(0.4) : Theme.borderSubtle;
     background: root.hovered ? Theme.bgElevated : Theme.bgSurface;
@@ -51,9 +77,9 @@ component PopularSearchCard inherits Rectangle {
     animate border-color { duration: 120ms; }
 
     Text {
-        x: 14px;
+        x: 6px;
         y: 0;
-        width: 28px;
+        width: 22px;
         height: 100%;
         text: "\{root.rank + 1}";
         color: Theme.textSecondary;
@@ -63,11 +89,11 @@ component PopularSearchCard inherits Rectangle {
         vertical-alignment: center;
     }
     Rectangle {
-        x: 50px;
-        y: 15px;
-        width: 56px;
-        height: 98px;
-        border-radius: 7px;
+        x: 32px;
+        y: 7px;
+        width: 42px;
+        height: 72px;
+        border-radius: 6px;
         clip: true;
         background: Theme.bgElevated;
         Image {
@@ -84,10 +110,10 @@ component PopularSearchCard inherits Rectangle {
         }
     }
     Text {
-        x: 120px;
-        y: 15px;
-        width: max(0px, parent.width - 248px);
-        height: 28px;
+        x: 84px;
+        y: 5px;
+        width: max(0px, parent.width - 112px);
+        height: 22px;
         text: root.item.title;
         color: Theme.textPrimary;
         font-size: 14px;
@@ -96,10 +122,10 @@ component PopularSearchCard inherits Rectangle {
         overflow: elide;
     }
     Text {
-        x: 120px;
-        y: 44px;
-        width: max(0px, parent.width - 248px);
-        height: 20px;
+        x: 84px;
+        y: 27px;
+        width: max(0px, parent.width - 112px);
+        height: 16px;
         text: root.item.subtitle;
         color: Theme.textSecondary;
         font-size: 12px;
@@ -107,10 +133,10 @@ component PopularSearchCard inherits Rectangle {
         overflow: elide;
     }
     Text {
-        x: 120px;
-        y: 70px;
-        width: max(0px, parent.width - 270px);
-        height: 44px;
+        x: 84px;
+        y: 47px;
+        width: max(0px, parent.width - 190px);
+        height: 32px;
         text: root.item.overview;
         color: Theme.textSecondary;
         font-size: 11px;
@@ -119,11 +145,11 @@ component PopularSearchCard inherits Rectangle {
         overflow: elide;
     }
     if (root.item.has-tmdb-rating): Rectangle {
-        x: parent.width - 132px;
-        y: 83px;
-        width: 82px;
-        height: 26px;
-        border-radius: 13px;
+        x: parent.width - 88px;
+        y: 61px;
+        width: 62px;
+        height: 18px;
+        border-radius: 9px;
         background: Theme.luminous.with-alpha(0.13);
         Text {
             width: 100%;
@@ -158,57 +184,57 @@ component PopularSearchSkeleton inherits Rectangle {
     in property <float> skeleton-phase: 0.4;
 
     width: root.card-width;
-    height: 128px;
+    height: 88px;
     border-radius: 14px;
     border-width: 1px;
     border-color: Theme.borderSubtle;
     background: Theme.bgSurface;
 
     SkeletonBlock {
-        x: 17px;
-        y: 54px;
+        x: 7px;
+        y: 34px;
         width: 20px;
         height: 20px;
         corner-radius: 6px;
         phase: root.skeleton-phase;
     }
     SkeletonBlock {
-        x: 50px;
-        y: 15px;
-        width: 56px;
-        height: 98px;
+        x: 32px;
+        y: 7px;
+        width: 42px;
+        height: 72px;
         corner-radius: 7px;
         phase: root.skeleton-phase;
     }
     SkeletonBlock {
-        x: 120px;
-        y: 22px;
-        width: max(24px, parent.width - 178px);
-        height: 14px;
+        x: 84px;
+        y: 9px;
+        width: max(24px, parent.width - 112px);
+        height: 12px;
         corner-radius: 7px;
         phase: root.skeleton-phase;
     }
     SkeletonBlock {
-        x: 120px;
-        y: 48px;
-        width: max(24px, parent.width - 204px);
-        height: 10px;
+        x: 84px;
+        y: 31px;
+        width: max(24px, parent.width - 112px);
+        height: 9px;
         corner-radius: 5px;
         phase: root.skeleton-phase;
     }
     SkeletonBlock {
-        x: 120px;
-        y: 76px;
-        width: max(24px, parent.width - 178px);
-        height: 8px;
+        x: 84px;
+        y: 52px;
+        width: max(24px, parent.width - 170px);
+        height: 7px;
         corner-radius: 4px;
         phase: root.skeleton-phase;
     }
     SkeletonBlock {
-        x: 120px;
-        y: 91px;
-        width: max(24px, parent.width - 214px);
-        height: 8px;
+        x: 84px;
+        y: 65px;
+        width: max(24px, parent.width - 200px);
+        height: 7px;
         corner-radius: 4px;
         phase: root.skeleton-phase;
     }
@@ -219,6 +245,7 @@ export component SearchPage inherits Rectangle {
     in property <[MediaSummary]> results: [];
     in property <[MediaSummary]> popular-titles: [];
     in property <[MediaSummary]> recently-viewed: [];
+    in property <[string]> recent-searches: [];
     in property <bool> loading: false;
     in property <bool> popular-loading: false;
     in property <float> skeleton-phase: 0.4;
@@ -226,6 +253,9 @@ export component SearchPage inherits Rectangle {
     out property <int> popular-columns: root.width >= 1350px ? 3 : root.width >= 800px ? 2 : 1;
     out property <int> results-columns: root.width >= 1200px ? 5 : root.width >= 900px ? 4 : root.width >= 560px ? 3 : 2;
     callback search-requested(string);
+    callback search-committed(string);
+    callback recent-search-selected(string);
+    callback clear-search-history-requested();
     callback filter-selected(string);
     callback close-requested();
     callback clear-recent-requested();
@@ -242,17 +272,17 @@ export component SearchPage inherits Rectangle {
 
     Rectangle {
         x: (parent.width - self.width) / 2;
-        y: 24px;
-        width: min(720px, parent.width - 48px);
-        height: 52px;
-        border-radius: 26px;
+        y: 12px;
+        width: min(720px, parent.width - 40px);
+        height: 44px;
+        border-radius: 22px;
         border-width: 1px;
         border-color: search-input.has-focus ? Theme.luminous.with-alpha(0.32) : #ffffff0d;
         background: Theme.bgSurface;
         animate border-color { duration: 150ms; }
 
         Image {
-            x: 20px;
+            x: 16px;
             y: (parent.height - self.height) / 2;
             source: @image-url("../../../cozi-ui/assets/icons/search.svg");
             width: 18px;
@@ -260,8 +290,8 @@ export component SearchPage inherits Rectangle {
             colorize: Theme.textSecondary;
         }
         Text {
-            x: 54px;
-            width: parent.width - 126px;
+            x: 48px;
+            width: parent.width - 108px;
             height: 100%;
             text: search-input.text == "" ? "Films, shows, actors…" : "";
             color: Theme.textSecondary;
@@ -269,8 +299,8 @@ export component SearchPage inherits Rectangle {
             vertical-alignment: center;
         }
         search-input := TextInput {
-            x: 54px;
-            width: parent.width - 126px;
+            x: 48px;
+            width: parent.width - 108px;
             height: 100%;
             text: root.query;
             color: Theme.textPrimary;
@@ -281,7 +311,10 @@ export component SearchPage inherits Rectangle {
                 root.query = self.text;
                 root.search-requested(self.text);
             }
-            accepted => { root.search-requested(root.query); }
+            accepted => {
+                root.search-requested(root.query);
+                root.search-committed(root.query);
+            }
         }
         Text {
             x: parent.width - 48px;
@@ -307,32 +340,9 @@ export component SearchPage inherits Rectangle {
         }
     }
 
-    Text {
-        x: 0;
-        y: 84px;
-        width: parent.width;
-        height: 18px;
-        text: "Try  Interstellar";
-        color: Theme.textSecondary;
-        font-size: 11px;
-        font-weight: 600;
-        horizontal-alignment: center;
-        TouchArea {
-            width: 100px;
-            height: 100%;
-            x: (parent.width - self.width) / 2;
-            mouse-cursor: pointer;
-            clicked => {
-                root.query = "Interstellar";
-                search-input.text = root.query;
-                root.search-requested(root.query);
-            }
-        }
-    }
-
     Rectangle {
         x: (parent.width - 284px) / 2;
-        y: 110px;
+        y: 66px;
         width: 284px;
         height: 34px;
         border-radius: 17px;
@@ -363,9 +373,9 @@ export component SearchPage inherits Rectangle {
 
     Rectangle {
         x: 0;
-        y: 158px;
+        y: 106px;
         width: 100%;
-        height: parent.height - 158px;
+        height: parent.height - 106px;
         background: transparent;
         clip: true;
 
@@ -375,21 +385,65 @@ export component SearchPage inherits Rectangle {
             interactive: true;
 
             VerticalLayout {
-            x: 32px;
-            width: parent.width - 64px;
-            spacing: 0px;
+            x: 20px;
+            width: parent.width - 40px;
+            spacing: 8px;
 
             if (root.query == ""): VerticalLayout {
                 width: 100%;
-                spacing: 0px;
+                spacing: 8px;
+                if (root.recent-searches.length > 0): VerticalLayout {
+                    width: 100%;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        width: 100%;
+                        height: 26px;
+                        Text {
+                            text: "Recent searches";
+                            color: Theme.textPrimary;
+                            font-size: 15px;
+                            font-weight: 650;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { horizontal-stretch: 1; background: transparent; }
+                        Text {
+                            text: "Clear";
+                            color: Theme.luminous;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                            TouchArea {
+                                width: 100%;
+                                height: 100%;
+                                mouse-cursor: pointer;
+                                clicked => { root.clear-search-history-requested(); }
+                            }
+                        }
+                    }
+                    Flickable {
+                        width: 100%;
+                        height: 30px;
+                        content-width: max(parent.width, root.recent-searches.length * 132px);
+                        content-height: 30px;
+                        interactive: true;
+                        HorizontalLayout {
+                            width: max(parent.width, root.recent-searches.length * 132px);
+                            height: 30px;
+                            spacing: 6px;
+                            for query in root.recent-searches: SearchHistoryChip {
+                                query: query;
+                                clicked(query) => { root.recent-search-selected(query); }
+                            }
+                        }
+                    }
+                }
                 HorizontalLayout {
                     width: 100%;
-                    height: 36px;
+                    height: 30px;
                     Text {
                         text: "Recently Viewed";
                         color: Theme.textPrimary;
-                        font-size: 18px;
-                        font-weight: 700;
+                        font-size: 15px;
+                        font-weight: 650;
                         vertical-alignment: center;
                     }
                     Rectangle { horizontal-stretch: 1; background: transparent; }
@@ -408,7 +462,7 @@ export component SearchPage inherits Rectangle {
                 }
                 if (root.recently-viewed.length == 0): Text {
                     width: 100%;
-                    height: 36px;
+                    height: 24px;
                     text: "Titles you open will appear here.";
                     color: Theme.textSecondary;
                     font-size: 12px;
@@ -416,15 +470,20 @@ export component SearchPage inherits Rectangle {
                 }
                 if (root.recently-viewed.length > 0): Flickable {
                     width: 100%;
-                    height: 270px;
+                    height: 202px;
                     interactive: true;
                     HorizontalLayout {
                         height: parent.height;
-                        spacing: 12px;
+                        spacing: 8px;
                         for item in root.recently-viewed: MediaCard {
                             item: item;
-                            card-width: 172px;
+                            card-width: 128px;
                             skeleton-phase: root.skeleton-phase;
+                            search-requested(query) => {
+                                root.query = query;
+                                root.search-requested(query);
+                                root.search-committed(query);
+                            }
                             info-requested(id) => { root.details-requested(id); }
                             add-requested(id) => { root.add-requested(id); }
                             play-requested(id) => { root.play-requested(id); }
@@ -435,11 +494,11 @@ export component SearchPage inherits Rectangle {
                 HorizontalLayout {
                     Text {
                         width: 100%;
-                        height: 48px;
+                        height: 30px;
                         text: "Trending titles";
                         color: Theme.textPrimary;
-                        font-size: 18px;
-                        font-weight: 700;
+                        font-size: 15px;
+                        font-weight: 650;
                         vertical-alignment: center;
                     }
                     Rectangle { horizontal-stretch: 1; background: transparent; }
@@ -452,7 +511,7 @@ export component SearchPage inherits Rectangle {
                 }
                 if (root.popular-titles.length == 0 && !root.popular-loading): Text {
                     width: 100%;
-                    height: 44px;
+                    height: 28px;
                     text: "Trending titles will appear when the catalog loads.";
                     color: Theme.textSecondary;
                     font-size: 12px;
@@ -460,20 +519,20 @@ export component SearchPage inherits Rectangle {
                 }
                 if (root.popular-loading): FlexboxLayout {
                     width: 100%;
-                    height: ((6 + root.popular-columns - 1) / root.popular-columns) * 140px;
+                    height: ((6 + root.popular-columns - 1) / root.popular-columns) * 96px;
                     flex-wrap: wrap;
-                    spacing: 12px;
+                    spacing: 8px;
                     for _ in 6: PopularSearchSkeleton {
-                        card-width: (parent.width - (root.popular-columns - 1) * 12px) / root.popular-columns;
+                        card-width: (parent.width - (root.popular-columns - 1) * 8px) / root.popular-columns;
                         skeleton-phase: root.skeleton-phase;
                     }
                 }
                 if (!root.popular-loading): FlexboxLayout {
                     width: 100%;
                     flex-wrap: wrap;
-                    spacing: 12px;
+                    spacing: 8px;
                     for item[index] in root.popular-titles: PopularSearchCard {
-                        card-width: (parent.width - (root.popular-columns - 1) * 12px) / root.popular-columns;
+                        card-width: (parent.width - (root.popular-columns - 1) * 8px) / root.popular-columns;
                         item: item;
                         rank: index;
                         skeleton-phase: root.skeleton-phase;
@@ -484,10 +543,10 @@ export component SearchPage inherits Rectangle {
 
             if (root.query != ""): VerticalLayout {
                 width: 100%;
-                spacing: 14px;
+                spacing: 8px;
                 Text {
                     width: 100%;
-                    height: 24px;
+                    height: 22px;
                     text: root.loading ? "Searching…" : "Matches from your catalog and TMDB";
                     color: Theme.textSecondary;
                     font-size: 12px;
@@ -496,24 +555,29 @@ export component SearchPage inherits Rectangle {
                 if (root.loading): FlexboxLayout {
                     width: 100%;
                     height: ((8 + root.results-columns - 1) / root.results-columns)
-                        * (min(190px, (parent.width - (root.results-columns - 1) * 16px) / root.results-columns) * 1.5 + 16px);
+                        * (min(180px, (parent.width - (root.results-columns - 1) * 10px) / root.results-columns) * 1.5 + 10px);
                     flex-wrap: wrap;
-                    spacing: 16px;
+                    spacing: 10px;
                     for _ in 8: SkeletonMediaCard {
-                        card-width: min(190px, (parent.width - (root.results-columns - 1) * 16px) / root.results-columns);
+                        card-width: min(180px, (parent.width - (root.results-columns - 1) * 10px) / root.results-columns);
                         phase: root.skeleton-phase;
                     }
                 }
                 if (root.results.length > 0 && !root.loading): FlexboxLayout {
                     width: 100%;
                     height: ((root.results.length + root.results-columns - 1) / root.results-columns)
-                        * (min(190px, (parent.width - (root.results-columns - 1) * 16px) / root.results-columns) * 1.5 + 16px);
+                        * (min(180px, (parent.width - (root.results-columns - 1) * 10px) / root.results-columns) * 1.5 + 10px);
                     flex-wrap: wrap;
-                    spacing: 16px;
+                    spacing: 10px;
                     for item in root.results: MediaCard {
                         item: item;
-                        card-width: min(190px, (parent.width - (root.results-columns - 1) * 16px) / root.results-columns);
+                        card-width: min(180px, (parent.width - (root.results-columns - 1) * 10px) / root.results-columns);
                         skeleton-phase: root.skeleton-phase;
+                        search-requested(query) => {
+                            root.query = query;
+                            root.search-requested(query);
+                            root.search-committed(query);
+                        }
                         info-requested(id) => { root.details-requested(id); }
                         add-requested(id) => { root.add-requested(id); }
                         play-requested(id) => { root.play-requested(id); }

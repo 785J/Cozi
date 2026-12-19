@@ -20,6 +20,22 @@ Cozi is organized as a modular Cargo workspace with strict separation between do
 cargo run -p cozi-app
 ```
 
+## Build a Linux Mint installer
+
+On Linux Mint, install the native build dependencies listed in the Linux job in
+`.github/workflows/ci.yml`, then build a Debian package:
+
+```bash
+cargo install cargo-deb --locked
+cargo deb -p cozi-app
+sudo apt install ./target/debian/cozi_*.deb
+```
+
+The package installs the `cozi` launcher, desktop menu entry, and icon. Remove
+it with `sudo apt remove cozi`. Build the package on the oldest Mint/Ubuntu
+release you intend to support so its system-library requirements remain
+compatible with that release.
+
 ## Checking & Testing
 
 ```bash

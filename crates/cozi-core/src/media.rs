@@ -248,6 +248,8 @@ pub struct OnboardingPerson {
     pub id: i64,
     pub name: String,
     pub department: String,
+    #[serde(default)]
+    pub profile_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

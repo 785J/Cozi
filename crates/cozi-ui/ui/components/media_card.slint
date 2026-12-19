@@ -5,19 +5,27 @@ import { SkeletonBlock } from "skeleton_block.slint";
 export component MediaCard inherits Rectangle {
     in property <MediaSummary> item;
     in property <length> card-width: 160px;
+    in property <length> card-height: 0px;
     in property <bool> landscape: false;
+    in property <bool> selection-mode: false;
+    in property <bool> selected: false;
+    in property <string> selection-badge: "";
     in property <float> skeleton-phase: 0.4;
     callback info-requested(string);
     callback add-requested(string);
     callback play-requested(string);
+    callback search-requested(string);
+    callback selection-requested(string);
 
     in-out property <bool> hovered: false;
     in-out property <bool> hover-active: false;
     in-out property <bool> hover-exit-pending: false;
     in-out property <float> hover-progress: 0;
     width: card-width;
-    height: landscape ? card-width * 9 / 16 : card-width * 1.5;
+    height: root.card-height > 0px ? root.card-height : landscape ? card-width * 9 / 16 : card-width * 1.5;
     background: Theme.bgElevated;
+    border-width: root.selection-mode ? (root.selected ? 2px : 1px) : 0px;
+    border-color: root.selected ? Theme.luminous.with-alpha(0.88) : Theme.borderSubtle;
     border-radius: 10px;
     clip: true;
 
@@ -37,6 +45,11 @@ export component MediaCard inherits Rectangle {
                 root.hover-progress = 1;
             } else {
                 root.hover-exit-pending = true;
+            }
+        }
+        clicked => {
+            if (root.selection-mode) {
+                root.selection-requested(root.item.id);
             }
         }
     }
@@ -85,9 +98,10 @@ export component MediaCard inherits Rectangle {
         height: parent.height - (root.landscape ? 24px : 56px);
         vertical-alignment: center;
         horizontal-alignment: center;
-        text: root.item.initials;
+        text: root.item.initials == "" ? root.item.title : root.item.initials;
         color: #b0b0b073;
-        font-size: 30px;
+        font-size: root.item.initials == "" ? 16px : 30px;
+        wrap: word-wrap;
     }
 
     Rectangle {
@@ -125,13 +139,32 @@ export component MediaCard inherits Rectangle {
         }
     }
 
-    if (root.hover-active): Rectangle {
+    if (root.selection-mode && root.selection-badge != ""): Rectangle {
+        x: 10px;
+        y: 10px;
+        width: 68px;
+        height: 24px;
+        border-radius: 12px;
+        background: Theme.bgCanvas.with-alpha(0.84);
+        Text {
+            width: 100%;
+            height: 100%;
+            text: root.selection-badge;
+            color: Theme.textPrimary;
+            font-size: 10px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    if (root.hover-active && !root.selection-mode): Rectangle {
         width: 100%;
         height: 100%;
         background: rgba(0, 0, 0, 0.22 * root.hover-progress);
     }
 
-    if (root.hover-active): Rectangle {
+    if (root.hover-active && !root.selection-mode): Rectangle {
         x: 11px;
         y: 10px - 4px * root.hover-progress;
         width: 64px;
@@ -151,7 +184,7 @@ export component MediaCard inherits Rectangle {
         }
     }
 
-    if (root.hover-active): HorizontalLayout {
+    if (root.hover-active && !root.selection-mode): HorizontalLayout {
         x: parent.width - 70px;
         y: 10px - 4px * root.hover-progress;
         width: 60px;
@@ -213,7 +246,7 @@ export component MediaCard inherits Rectangle {
         }
     }
 
-    if (root.hover-active): Rectangle {
+    if (root.hover-active && !root.selection-mode): Rectangle {
         x: (parent.width - (34px + 6px * root.hover-progress)) / 2;
         y: (parent.height - (34px + 6px * root.hover-progress)) / 2;
         width: 34px + 6px * root.hover-progress;
@@ -245,7 +278,7 @@ export component MediaCard inherits Rectangle {
         }
     }
 
-    ContextMenuArea {
+    if (!root.selection-mode): ContextMenuArea {
         width: 100%;
         height: 100%;
         Menu {
@@ -254,12 +287,8 @@ export component MediaCard inherits Rectangle {
                 activated => { root.info-requested(root.item.id); }
             }
             MenuItem {
-                title: "Add to watchlist";
-                activated => { root.add-requested(root.item.id); }
-            }
-            MenuItem {
-                title: "Play";
-                activated => { root.play-requested(root.item.id); }
+                title: "Search for title";
+                activated => { root.search-requested(root.item.title); }
             }
         }
     }

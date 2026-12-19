@@ -124,7 +124,7 @@ impl TvdbClient {
                     .map(|episode| EpisodeSummary {
                         season: episode.season_number.unwrap_or_default(),
                         episode: episode.number.unwrap_or_default(),
-                        name: episode.name,
+                        name: episode.name.unwrap_or_default(),
                         air_date: episode.aired.filter(|date| !date.is_empty()),
                         runtime_min: episode.runtime,
                         still_path: None,
@@ -244,27 +244,19 @@ impl EnricherClient {
         let mut lookup_url = Url::parse("https://api.tvmaze.com/lookup/shows")
             .map_err(|e| EngineError::Config(e.to_string()))?;
         lookup_url.query_pairs_mut().append_pair("imdb", imdb_id);
-        let lookup_bytes = self
+        let lookup_bytes = match self
             .net
             .get_json_bytes(HostId::Custom(5), &lookup_url, None)
-            .await?;
-        let lookup: TvmazeShowDto =
+            .await
+        {
+            Ok(bytes) => bytes,
+            Err(EngineError::NotFound(_)) => return Ok(TvmazeSchedule::default()),
+            Err(error) => return Err(error),
+        };
+        let show: TvmazeShowDto =
             serde_json::from_slice(&lookup_bytes).map_err(|e| EngineError::ParseFailure {
                 provider: "tvmaze".into(),
                 endpoint: "/lookup/shows".into(),
-                detail: e.to_string(),
-            })?;
-
-        let show_url = Url::parse(&format!("https://api.tvmaze.com/shows/{}", lookup.id))
-            .map_err(|e| EngineError::Config(e.to_string()))?;
-        let show_bytes = self
-            .net
-            .get_json_bytes(HostId::Custom(5), &show_url, None)
-            .await?;
-        let show: TvmazeShowDto =
-            serde_json::from_slice(&show_bytes).map_err(|e| EngineError::ParseFailure {
-                provider: "tvmaze".into(),
-                endpoint: "/shows/{id}".into(),
                 detail: e.to_string(),
             })?;
 
@@ -1091,7 +1083,7 @@ struct TvdbEpisodesDataDto {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct TvdbPageLinksDto {
-    next: Option<u32>,
+    next: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1099,7 +1091,7 @@ struct TvdbPageLinksDto {
 struct TvdbEpisodeDto {
     season_number: Option<u32>,
     number: Option<u32>,
-    name: String,
+    name: Option<String>,
     aired: Option<String>,
     runtime: Option<u32>,
     overview: Option<String>,
@@ -1182,8 +1174,8 @@ struct FanartImageDto {
 #[cfg(test)]
 mod tests {
     use super::{
-        AniListResponseDto, FribbEntryDto, KitsuResponseDto, TvdbEpisodesDto, TvdbLoginDto,
-        TvmazeShowDto, parse_anizip_episodes,
+        AniListBrowseResponseDto, AniListResponseDto, FribbEntryDto, KitsuResponseDto,
+        TvdbEpisodesDto, TvdbLoginDto, TvmazeShowDto, parse_anizip_episodes,
     };
 
     #[test]
@@ -1199,6 +1191,23 @@ mod tests {
         assert_eq!(episode.season_number, Some(2));
         assert_eq!(episode.number, Some(3));
         assert_eq!(episode.runtime, Some(44));
+        assert_eq!(episode.name.as_deref(), Some("Episode"));
+    }
+
+    #[test]
+    fn parses_tvdb_null_episode_name_and_url_pagination_link() {
+        let page: TvdbEpisodesDto = serde_json::from_str(
+            r#"{"data":{"episodes":[{"seasonNumber":1,"number":1,"name":null,"aired":null,"runtime":null,"overview":null}]},"links":{"next":"https://api4.thetvdb.com/v4/series/230991/episodes/default?page=1"}}"#,
+        )
+        .unwrap();
+
+        assert_eq!(page.data.episodes[0].name, None);
+        assert!(
+            page.links
+                .next
+                .as_deref()
+                .is_some_and(|next| next.ends_with("page=1"))
+        );
     }
 
     #[test]
@@ -1251,11 +1260,11 @@ mod tests {
     #[test]
     fn parses_anilist_catalog_genres_and_artwork_fields() {
         let response: AniListBrowseResponseDto = serde_json::from_str(
-            r#"{"data":{"GenreCollection":["Action","Drama"],"Page":{"media":[{"id":123,"title":{"english":"Anime"},"description":"Plot","averageScore":87,"popularity":5000,"seasonYear":2025,"coverImage":{"extraLarge":"https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/poster.jpg"},"bannerImage":"https://s4.anilist.co/file/anilistcdn/media/anime/cover/banner.jpg"}]}}}"#,
+            r#"{"data":{"GenreCollection":["Action","Drama"],"trending":{"media":[{"id":123,"title":{"english":"Anime"},"description":"Plot","averageScore":87,"popularity":5000,"seasonYear":2025,"coverImage":{"extraLarge":"https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/poster.jpg"},"bannerImage":"https://s4.anilist.co/file/anilistcdn/media/anime/cover/banner.jpg"}]}}}"#,
         )
         .unwrap();
         assert_eq!(response.data.genre_collection, ["Action", "Drama"]);
-        let anime = &response.data.page.media[0];
+        let anime = &response.data.trending.media[0];
         assert_eq!(anime.id, 123);
         assert_eq!(anime.average_score, Some(87));
         assert!(

@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 use url::Url;
 
-const MAX_CONCURRENT_IMAGE_LOADS: usize = 8;
+const MAX_CONCURRENT_IMAGE_LOADS: usize = 3;
 
 /// Picks the smallest official TMDB poster size >= physical pixel width.
 pub fn select_poster_size(logical_width: f32, dpi_scale: f32) -> &'static str {
@@ -55,6 +55,20 @@ impl ImagePipeline {
             ram_cache,
             load_slots: Semaphore::new(MAX_CONCURRENT_IMAGE_LOADS),
         })
+    }
+
+    pub async fn clear_cache(&self) -> Result<()> {
+        let _load_slots = self
+            .load_slots
+            .acquire_many(MAX_CONCURRENT_IMAGE_LOADS as u32)
+            .await
+            .map_err(|error| {
+                EngineError::Image(format!("pause image loads for cache clear: {error}"))
+            })?;
+        self.ram_cache.invalidate_all();
+        self.store.clear_cache()?;
+        self.ram_cache.invalidate_all();
+        Ok(())
     }
 
     pub async fn get_or_fetch(&self, key: &ImageKey) -> Result<Arc<Bitmap>> {
@@ -167,16 +181,20 @@ fn image_url_for_key(key: &ImageKey) -> Result<Url> {
 fn decode_bitmap(raw: &[u8], size_bucket: &str) -> Result<Bitmap> {
     let img = image::load_from_memory(raw)
         .map_err(|e| EngineError::Image(format!("decode image: {e}")))?;
-    let img = if size_bucket == "original" {
-        img
+    let max_dimension = if size_bucket == "original" {
+        1920
     } else {
-        let max_dimension = size_bucket
+        size_bucket
             .strip_prefix('w')
             .and_then(|width| width.parse::<u32>().ok())
             .filter(|width| *width > 0)
             .unwrap_or(1280)
-            .min(1280);
+            .min(1280)
+    };
+    let img = if img.width() > max_dimension || img.height() > max_dimension {
         img.thumbnail(max_dimension, max_dimension)
+    } else {
+        img
     };
     let rgba = img.to_rgba8();
     let (width, height) = rgba.dimensions();
@@ -212,7 +230,7 @@ mod tests {
     }
 
     #[test]
-    fn decode_bitmap_preserves_original_resolution() {
+    fn decode_bitmap_keeps_original_resolution_below_limit() {
         let source = image::RgbaImage::from_pixel(1600, 900, image::Rgba([1, 2, 3, 255]));
         let mut encoded = Cursor::new(Vec::new());
         image::DynamicImage::ImageRgba8(source)
@@ -222,6 +240,20 @@ mod tests {
         let bitmap = decode_bitmap(encoded.get_ref(), "original").unwrap();
 
         assert_eq!((bitmap.width, bitmap.height), (1600, 900));
+    }
+
+    #[test]
+    fn decode_bitmap_limits_original_resolution() {
+        let source = image::RgbaImage::from_pixel(3840, 2160, image::Rgba([1, 2, 3, 255]));
+        let mut encoded = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(source)
+            .write_to(&mut encoded, image::ImageFormat::Png)
+            .unwrap();
+
+        let bitmap = decode_bitmap(encoded.get_ref(), "original").unwrap();
+
+        assert_eq!((bitmap.width, bitmap.height), (1920, 1080));
+        assert_eq!(bitmap.bytes.len(), 1920 * 1080 * 4);
     }
 
     #[test]

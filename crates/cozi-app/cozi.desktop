@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Cozi
+Comment=Discover movies, series, and anime
+Exec=cozi
+Icon=cozi
+Terminal=false
+Type=Application
+Categories=AudioVideo;Video;
+Keywords=movies;series;anime;streaming;
+StartupWMClass=cozi

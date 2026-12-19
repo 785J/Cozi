@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use directories::ProjectDirs;
 use cozi_core::{EngineError, Result};
+use directories::ProjectDirs;
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
@@ -18,6 +18,7 @@ pub enum SecretKind {
     Tvdb,
     Fanart,
     Omdb,
+    AniListClientId,
     ProxyPassword,
 }
 
@@ -31,6 +32,7 @@ impl SecretKind {
             Self::Tvdb => "TVDB_API_KEY",
             Self::Fanart => "FANART_API_KEY",
             Self::Omdb => "OMDB_API_KEY",
+            Self::AniListClientId => "ANILIST_CLIENT_ID",
             Self::ProxyPassword => "COZI_PROXY_PASSWORD",
         }
     }
@@ -44,6 +46,7 @@ impl SecretKind {
             "tvdb" | "thetvdb" => Some(Self::Tvdb),
             "fanart" | "fanart.tv" => Some(Self::Fanart),
             "omdb" => Some(Self::Omdb),
+            "anilist" | "anilist_client_id" => Some(Self::AniListClientId),
             _ => None,
         }
     }
@@ -173,6 +176,39 @@ pub fn set_tmdb_api_key(secret: &str) -> Result<()> {
     set_secret(SecretKind::Tmdb, secret)
 }
 
+pub fn set_secret_from_env_name(env_name: &str, secret: &str) -> Result<()> {
+    let kind = [
+        SecretKind::Tmdb,
+        SecretKind::TmdbBackup,
+        SecretKind::Trakt,
+        SecretKind::Mdblist,
+        SecretKind::Tvdb,
+        SecretKind::Fanart,
+        SecretKind::Omdb,
+        SecretKind::AniListClientId,
+    ]
+    .into_iter()
+    .find(|kind| kind.env_var() == env_name)
+    .ok_or_else(|| EngineError::Config(format!("unsupported credential name: {env_name}")))?;
+    set_secret(kind, secret)
+}
+
+pub fn configured_secret_env_names() -> Vec<String> {
+    [
+        SecretKind::Tmdb,
+        SecretKind::TmdbBackup,
+        SecretKind::Trakt,
+        SecretKind::Mdblist,
+        SecretKind::Tvdb,
+        SecretKind::Fanart,
+        SecretKind::Omdb,
+        SecretKind::AniListClientId,
+    ]
+    .into_iter()
+    .filter_map(|kind| get_secret(kind).map(|_| kind.env_var().to_string()))
+    .collect()
+}
+
 pub fn get_proxy_password() -> Option<String> {
     get_secret(SecretKind::ProxyPassword)
 }
@@ -189,6 +225,7 @@ pub fn configured_provider_names() -> Vec<String> {
         ("tvdb", SecretKind::Tvdb),
         ("fanart", SecretKind::Fanart),
         ("omdb", SecretKind::Omdb),
+        ("anilist", SecretKind::AniListClientId),
     ]
     .into_iter()
     .filter_map(|(name, kind)| get_secret(kind).map(|_| name.to_string()))

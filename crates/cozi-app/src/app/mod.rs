@@ -1,4 +1,5 @@
 mod pages;
+mod preferences;
 mod shell;
 mod state;
 

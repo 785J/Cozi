@@ -23,16 +23,16 @@ The repository appears to be an early desktop application, so the recommendation
 | Database | `rusqlite` uses the `bundled` feature | Avoids requiring a system SQLite installation for ordinary builds; native compiler/toolchain requirements remain. |
 | UI assets/build | Slint source is compiled from a Cargo build script using manifest-relative paths | No observed OS-specific asset paths. A non-Windows build has not verified this path end-to-end. |
 | Build automation | `build.ps1` locates Visual Studio/MSVC and the Windows SDK before invoking Cargo | Windows convenience script only. README commands are generic Cargo commands, but Linux/macOS setup requirements are undocumented. |
-| CI and delivery | Initial `.github/workflows/ci.yml` now defines format and workspace build/test jobs for Linux, Windows, and macOS | First workflow run is pending; the Linux package list and all platform jobs remain unverified. No release packaging is established. |
+| CI and delivery | `.github/workflows/ci.yml` defines format and workspace build/test jobs for Linux, Windows, and macOS, and a Linux `.deb` artifact job | WSL `Ubuntu-26.04` successfully built a `.deb`; it requires `libc6 >= 2.43`. Mint compatibility depends on the Mint release, so build/test on the target Mint version before distributing. No macOS `.dmg` or release signing is established. |
 | Playback | `cozi-player` currently has a small platform-neutral dependency surface and an abstraction-oriented design | A useful starting boundary; real playback/device integration is future work and should remain behind backend interfaces. |
 
 ## Findings and gaps
 
 ### 1. Cross-platform build gate introduced; first run pending — high priority
 
-An initial `.github/workflows/ci.yml` has been added with format and workspace check/test/app-build jobs for Ubuntu, Windows, and macOS. It has not run yet, so the Linux package list and platform jobs are provisional. The review environment has only `x86_64-pc-windows-msvc` installed. WSL reports an `Ubuntu-26.04` distro, but `cargo` is not installed there yet. No Linux or macOS build has been completed.
+An initial `.github/workflows/ci.yml` has format, workspace check/test/app-build jobs for Ubuntu, Windows, and macOS, plus a Linux `.deb` artifact job. WSL `Ubuntu-26.04` has Rust/Cargo 1.100.1; `cargo check --workspace` passed after installing `libfontconfig1-dev`. A release `.deb` was also built successfully in WSL. Its generated dependency requires `libc6 >= 2.43`, so that artifact may not install on older Mint releases. No Mint VM install/runtime test or macOS build has been completed.
 
-**Next:** Install the stable Rust toolchain in WSL, run the Linux build/test commands, and use the first CI run to correct any missing native packages or platform-specific compile issues. Keep at least one Linux desktop runtime smoke test in VirtualBox; compile-only CI is not a substitute.
+**Next:** Build/install the `.deb` inside the target Mint release (or use the Ubuntu 24.04 CI artifact for a Mint release based on Ubuntu 24.04), run workspace tests, and use the first CI run to catch remaining package or platform issues. Keep at least one Linux desktop runtime smoke test in VirtualBox; compile-only CI is not a substitute.
 
 ### 2. Windows-only build helper and missing Linux developer setup — high priority
 
@@ -52,11 +52,11 @@ The app reads the native Winit window theme and listens for `ThemeChanged`. The 
 
 **Recommendation:** Preserve an explicit app theme choice and ensure “follow system” degrades cleanly when the native theme is unavailable. Verify behavior on GNOME and KDE (or equivalent) and on macOS before promising system-theme synchronization there.
 
-### 5. No installable Linux/macOS artifacts — medium priority, not an early blocker
+### 5. Initial Linux Mint `.deb` packaging added; target compatibility pending
 
-No `.desktop` entry, Linux app icon/install metadata, macOS `.app` bundle, code-signing setup, or release packaging workflow was found. This does not prevent `cargo run`, but it means end-user installation, desktop integration, and updates are not defined.
+`cozi-app` now has `cargo-deb` metadata, a desktop entry, and a scalable icon. The Linux CI job builds and uploads a `.deb` artifact. A local package built under WSL `Ubuntu-26.04` advertises `libc6 >= 2.43`; that is too new for Mint releases based on older Ubuntu versions. Building on the target Mint release or on Ubuntu 24.04 is required for the corresponding glibc baseline. No macOS `.app`/`.dmg` bundle or code-signing setup exists yet.
 
-**Recommendation:** First stabilize builds and runtime behavior. Then choose a small initial Linux distribution strategy (for example, a Flatpak or a distro package) and a macOS bundle strategy. Keep package metadata and platform assets separate from the UI/business logic. Do not commit to multiple package formats while the app is still at an early feature stage.
+**Recommendation:** Test the `.deb` in the intended Mint version before distributing it, and keep building packages on the oldest release we intend to support. Add macOS bundle/signing only when macOS distribution is in scope.
 
 ### 6. No unconditional platform-specific source blocker found — positive
 
@@ -72,8 +72,8 @@ The reported Windows `./build` reached compilation and failed because `Shelf` wa
 
 ### Phase A — establish a repeatable Linux baseline
 
-1. Use WSL2 as the fast Linux build/check environment. The available distro is `Ubuntu-26.04`; the current distro does not have `cargo`, so install the stable Rust toolchain before building. For representative Linux filesystem behavior and better build performance, keep or clone the working tree inside the WSL distribution (for example, under `~/src/Cozi`) rather than relying on `/mnt/c` for all development.
-2. Record the distro and Rust versions, then run `cargo fmt --all -- --check`, `cargo check --workspace`, `cargo test --workspace`, and `cargo build -p cozi-app`. Record native package prerequisites revealed by the build; the Linux package list currently in CI is provisional and should be adjusted from actual build results.
+1. Use WSL2 as the fast Linux build/check environment. The available distro is `Ubuntu-26.04` with Rust/Cargo 1.100.1. The repository is currently accessed through `/mnt/c/Code/Cozi`; for representative Linux filesystem behavior and better build performance, keep or clone the working tree inside WSL (for example, under `~/src/Cozi`) rather than relying on `/mnt/c` for all development. Install `libfontconfig1-dev` before retrying the current build.
+2. Run `cargo fmt --all -- --check`, `cargo check --workspace`, `cargo test --workspace`, and `cargo build -p cozi-app`. Record any further native package prerequisites revealed by the build; the Linux package list in CI should be adjusted as needed.
 3. Use a Linux VirtualBox VM as the primary desktop-runtime test. Install a current supported Linux desktop distribution, build and run Cozi inside the guest, and record its desktop session, graphics settings, and package prerequisites. This checks the Linux binary and runtime environment independently of WSLg.
 4. In the VM, test normal window decorations, startup/shutdown, resize/maximize/restore, keyboard and pointer input, display scaling, system theme fallback, scrolling, images/network, and data/cache paths. If available, test both Wayland and X11 sessions. Take a VM snapshot before changing graphics/guest-additions settings.
 5. Treat VirtualBox graphics as a useful compatibility check, not proof of behavior on physical GPUs or every Linux driver. WSLg can be used for an additional quick UI smoke test when available, but it is not a substitute for the VM desktop test.
@@ -102,4 +102,4 @@ The reported Windows `./build` reached compilation and failed because `Shelf` wa
 
 ## Audit limitations
 
-This is a source/configuration review, not a completed Linux or macOS port. WSL has an `Ubuntu-26.04` distro, but the Rust toolchain is not installed there, so no WSL build was run. No VirtualBox runtime or macOS test was run. The exact native package list, supported X11/Wayland combinations, GPU fallback behavior, and release packaging requirements remain to be established through WSL, VirtualBox, CI, and macOS builds/tests. A successful WSL build is the first Linux build baseline; a VirtualBox desktop run adds Linux runtime validation but does not prove compatibility with all physical GPU drivers or distributions.
+This is a source/configuration review, not a completed Linux or macOS port. WSL has an `Ubuntu-26.04` distro and Rust/Cargo 1.100.1; a workspace check began but stopped at the missing `libfontconfig1-dev` package, so no complete WSL build was run. No VirtualBox runtime or macOS test was run. The remaining native package list, supported X11/Wayland combinations, GPU fallback behavior, and release packaging requirements remain to be established through WSL, VirtualBox, CI, and macOS builds/tests. A successful WSL build is the first Linux build baseline; a VirtualBox desktop run adds Linux runtime validation but does not prove compatibility with all physical GPU drivers or distributions.

@@ -92,6 +92,7 @@ pub struct DiagnosticsReport {
     pub fts5_available: bool,
     pub tmdb_key_configured: bool,
     pub configured_providers: Vec<String>,
+    pub configured_secrets: Vec<String>,
     pub active_tmdb_host: HostId,
     pub host_health: Vec<(HostId, HostHealth)>,
     pub cached_titles: u64,
@@ -161,6 +162,16 @@ pub enum Command {
         request_id: RequestId,
         query: String,
     },
+    LoadRecentSearches {
+        request_id: RequestId,
+    },
+    RecordRecentSearch {
+        request_id: RequestId,
+        query: String,
+    },
+    ClearRecentSearches {
+        request_id: RequestId,
+    },
     SetViewport {
         visible: Vec<ImageKey>,
         near: Vec<ImageKey>,
@@ -170,7 +181,19 @@ pub enum Command {
         priority: u8,
     },
     SetTmdbApiKey {
+        request_id: RequestId,
         key: String,
+    },
+    SetServiceSecret {
+        request_id: RequestId,
+        env_name: String,
+        value: String,
+    },
+    ClearCache {
+        request_id: RequestId,
+    },
+    DeleteUserData {
+        request_id: RequestId,
     },
     Diagnostics {
         request_id: RequestId,
@@ -218,6 +241,19 @@ pub enum Event {
         request_id: RequestId,
         completed: bool,
     },
+    TmdbApiKeySaved {
+        request_id: RequestId,
+    },
+    ServiceSecretSaved {
+        request_id: RequestId,
+        env_name: String,
+    },
+    CacheCleared {
+        request_id: RequestId,
+    },
+    UserDataDeleted {
+        request_id: RequestId,
+    },
     OnboardingPeopleLoaded {
         request_id: RequestId,
         people: Arc<[OnboardingPerson]>,
@@ -244,6 +280,14 @@ pub enum Event {
         request_id: RequestId,
         hits: Arc<[TitleSummary]>,
         source: LocalOrNetwork,
+    },
+    RecentSearchesLoaded {
+        request_id: RequestId,
+        searches: Arc<[String]>,
+    },
+    RecentSearchesChanged {
+        request_id: RequestId,
+        searches: Arc<[String]>,
     },
     ImageReady {
         key: ImageKey,

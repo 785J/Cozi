@@ -45,7 +45,9 @@ jobs:
           sudo apt-get install --yes \
             build-essential \
             cmake \
+            dpkg-dev \
             pkg-config \
+            libfontconfig1-dev \
             libegl1-mesa-dev \
             libgl1-mesa-dev \
             libwayland-dev \
@@ -67,3 +69,17 @@ jobs:
         run: cargo test --workspace --locked
       - name: Build desktop app
         run: cargo build -p cozi-app --locked
+
+      - name: Build Linux Mint installer
+        if: runner.os == 'Linux'
+        run: |
+          cargo install cargo-deb --locked
+          cargo deb -p cozi-app
+
+      - name: Upload Debian package
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cozi-deb-${{ runner.arch }}
+          path: target/debian/*.deb
+          if-no-files-found: error

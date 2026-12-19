@@ -5,10 +5,23 @@ export component TopBar inherits Rectangle {
     in property <bool> native-maximize-hovered: false;
     in property <bool> custom-titlebar: false;
     in property <bool> show-search: false;
-    callback search-requested();
+    in property <bool> search-open: false;
+    in property <string> search-query: "";
+    callback search-open-requested();
+    callback search-query-changed(string);
+    callback search-submitted(string);
+    callback search-activity();
+    callback search-dismissed();
     callback minimize-requested();
     callback maximize-requested();
     callback close-requested();
+
+    changed search-open => {
+        if (root.search-open) {
+            search-input.focus();
+            root.search-activity();
+        }
+    }
 
     width: 100%;
     height: 60px;
@@ -18,7 +31,7 @@ export component TopBar inherits Rectangle {
         visible: root.show-search;
         x: (parent.width - self.width) / 2;
         y: 8px;
-        width: min(380px, max(220px, min(parent.width * 0.28, parent.width - 170px)));
+        width: min(root.search-open ? 480px : 380px, max(220px, min(parent.width * 0.35, parent.width - 170px)));
         height: 44px;
         border-radius: 22px;
         background: search-touch.has-hover
@@ -42,7 +55,7 @@ export component TopBar inherits Rectangle {
             height: 16px;
             colorize: search-touch.has-hover ? Theme.textPrimary : Theme.textSecondary;
         }
-        Text {
+        if (!root.search-open): Text {
             x: 36px;
             y: 0;
             width: max(0px, parent.width - 104px);
@@ -53,7 +66,23 @@ export component TopBar inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
-        Rectangle {
+        search-input := TextInput {
+            visible: root.search-open;
+            x: 38px;
+            y: 0;
+            width: max(0px, parent.width - 86px);
+            height: 100%;
+            text: root.search-query;
+            color: Theme.textPrimary;
+            font-size: 14px;
+            vertical-alignment: center;
+            accepted => { root.search-submitted(self.text); }
+            changed text => {
+                root.search-query-changed(self.text);
+                root.search-activity();
+            }
+        }
+        if (!root.search-open): Rectangle {
             x: parent.width - 68px;
             y: (parent.height - self.height) / 2;
             height: 22px;
@@ -63,7 +92,7 @@ export component TopBar inherits Rectangle {
             Text {
                 width: 100%;
                 height: 100%;
-                text: "Ctrl K";
+                text: "Ctrl/⌘ K";
                 color: Theme.textSecondary;
                 font-size: 10.5px;
                 horizontal-alignment: center;
@@ -71,10 +100,28 @@ export component TopBar inherits Rectangle {
             }
         }
         search-touch := TouchArea {
+            visible: !root.search-open;
             width: 100%;
             height: 100%;
             mouse-cursor: pointer;
-            clicked => { root.search-requested(); }
+            clicked => { root.search-open-requested(); }
+        }
+        if (root.search-open): TouchArea {
+            x: parent.width - 38px;
+            y: 0;
+            width: 38px;
+            height: 100%;
+            mouse-cursor: pointer;
+            clicked => { root.search-dismissed(); }
+            Text {
+                width: 100%;
+                height: 100%;
+                text: "×";
+                color: Theme.textSecondary;
+                font-size: 18px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
         }
     }
 

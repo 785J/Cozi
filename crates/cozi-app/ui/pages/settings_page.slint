@@ -1,17 +1,115 @@
 import { Theme } from "../../../cozi-theme/ui/theme.slint";
 
+component SettingsNavItem inherits Rectangle {
+    in property <string> label;
+    in property <string> icon: "settings";
+    in property <bool> selected: false;
+    in-out property <bool> hovered: false;
+    callback clicked();
+
+    width: 216px;
+    height: 32px;
+    border-radius: 17px;
+    background: root.selected ? (Theme.dark ? #3a3a3aff : Theme.bgElevated) : root.hovered ? Theme.bgSurface : transparent;
+    animate background { duration: 100ms; }
+
+
+    if (root.icon == "themes"): Image {
+        x: 12px;
+        y: 8px;
+        width: 16px;
+        height: 16px;
+        source: @image-url("../../../cozi-ui/assets/icons/themes.svg");
+        colorize: root.selected ? (Theme.dark ? #25a9e0ff : Theme.luminous) : Theme.textSecondary;
+    }
+    if (root.icon == "catalog"): Image {
+        x: 12px;
+        y: 8px;
+        width: 16px;
+        height: 16px;
+        source: @image-url("../../../cozi-ui/assets/icons/appearance.svg");
+        colorize: root.selected ? (Theme.dark ? #25a9e0ff : Theme.luminous) : Theme.textSecondary;
+    }
+    if (root.icon == "services"): Image {
+        x: 12px;
+        y: 8px;
+        width: 16px;
+        height: 16px;
+        source: @image-url("../../../cozi-ui/assets/icons/connections.svg");
+        colorize: root.selected ? (Theme.dark ? #25a9e0ff : Theme.luminous) : Theme.textSecondary;
+    }
+    if (root.icon == "profile"): Image {
+        x: 12px;
+        y: 8px;
+        width: 16px;
+        height: 16px;
+        source: @image-url("../../../cozi-ui/assets/icons/account.svg");
+        colorize: root.selected ? (Theme.dark ? #25a9e0ff : Theme.luminous) : Theme.textSecondary;
+    }
+    if (root.icon == "data"): Image {
+        x: 12px;
+        y: 8px;
+        width: 16px;
+        height: 16px;
+        source: @image-url("../../../cozi-ui/assets/icons/downloads.svg");
+        colorize: root.selected ? (Theme.dark ? #25a9e0ff : Theme.luminous) : Theme.textSecondary;
+    }
+    if (root.icon == "about"): Image {
+        x: 12px;
+        y: 8px;
+        width: 16px;
+        height: 16px;
+        source: @image-url("../../../cozi-ui/assets/icons/about.svg");
+        colorize: root.selected ? (Theme.dark ? #25a9e0ff : Theme.luminous) : Theme.textSecondary;
+    }
+    if (root.icon == "settings"): Image {
+        x: 12px;
+        y: 8px;
+        width: 16px;
+        height: 16px;
+        source: @image-url("../../../cozi-ui/assets/icons/general.svg");
+        colorize: root.selected ? (Theme.dark ? #25a9e0ff : Theme.luminous) : Theme.textSecondary;
+    }
+    if (root.icon == "advanced"): Image {
+        x: 12px;
+        y: 8px;
+        width: 16px;
+        height: 16px;
+        source: @image-url("../../../cozi-ui/assets/icons/advanced.svg");
+        colorize: root.selected ? (Theme.dark ? #25a9e0ff : Theme.luminous) : Theme.textSecondary;
+    }
+
+    Text {
+        x: 40px;
+        width: parent.width - 50px;
+        height: 100%;
+        text: root.label;
+        color: root.selected ? Theme.textPrimary : Theme.textSecondary;
+        font-size: 13px;
+        font-weight: root.selected ? 700 : 450;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        changed has-hover => { root.hovered = self.has-hover; }
+        clicked => { root.clicked(); }
+    }
+}
+
 component SettingChoice inherits Rectangle {
     in property <string> label;
     in property <bool> selected: false;
+    in-out property <bool> hovered: false;
     callback clicked();
 
-    width: 104px;
-    height: 34px;
-    border-radius: 17px;
-    border-width: 1px;
-    border-color: root.selected ? Theme.luminous.with-alpha(0.7) : Theme.borderSubtle;
-    background: root.selected ? Theme.luminous.with-alpha(0.16) : Theme.bgCanvas;
-    animate background { duration: 120ms; }
+    width: 84px;
+    height: 32px;
+    border-radius: 5px;
+    background: root.selected ? Theme.bgElevated : root.hovered ? Theme.bgSurface : transparent;
+    animate background { duration: 100ms; }
 
     Text {
         width: 100%;
@@ -19,7 +117,7 @@ component SettingChoice inherits Rectangle {
         text: root.label;
         color: root.selected ? Theme.textPrimary : Theme.textSecondary;
         font-size: 12px;
-        font-weight: root.selected ? 650 : 500;
+        font-weight: root.selected ? 600 : 450;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -28,245 +126,934 @@ component SettingChoice inherits Rectangle {
         width: 100%;
         height: 100%;
         mouse-cursor: pointer;
+        changed has-hover => { root.hovered = self.has-hover; }
         clicked => { root.clicked(); }
+    }
+}
+
+component SettingsActionButton inherits Rectangle {
+    in property <string> label;
+    in-out property <bool> hovered: false;
+    callback clicked();
+
+    width: 112px;
+    height: 32px;
+    border-radius: 5px;
+    background: root.hovered ? Theme.bgElevated : Theme.bgSurface;
+    animate background { duration: 100ms; }
+
+    Text {
+        width: 100%;
+        height: 100%;
+        text: root.label;
+        color: Theme.textPrimary;
+        font-size: 12px;
+        font-weight: 550;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        changed has-hover => { root.hovered = self.has-hover; }
+        clicked => { root.clicked(); }
+    }
+}
+
+component ServiceKeyRow inherits Rectangle {
+    in property <string> label;
+    in property <string> env-name;
+    in property <bool> configured: false;
+    in-out property <string> secret-value: "";
+    callback save-requested(string, string);
+
+    width: 100%;
+    height: 72px;
+    background: transparent;
+
+    HorizontalLayout {
+        width: 100%;
+        height: parent.height - 1px;
+        spacing: 24px;
+        cross-axis-alignment: center;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: 3px;
+            Text {
+                width: 100%;
+                height: 20px;
+                text: root.label;
+                color: Theme.textPrimary;
+                font-size: 13px;
+                font-weight: 550;
+                vertical-alignment: center;
+            }
+            Text {
+                width: 100%;
+                height: 18px;
+                text: root.configured ? root.env-name + "  ·  Configured" : root.env-name + "  ·  Not configured";
+                color: Theme.textSecondary;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            width: min(420px, parent.width * 0.55);
+            height: 44px;
+            spacing: 12px;
+            cross-axis-alignment: center;
+            Rectangle {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                height: 42px;
+                background: transparent;
+                if (root.secret-value == ""): Text {
+                    x: 8px;
+                    y: 0;
+                    width: parent.width - 16px;
+                    height: 40px;
+                    text: "Enter your own key";
+                    color: Theme.textSecondary;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                TextInput {
+                    x: 8px;
+                    y: 0;
+                    width: parent.width - 16px;
+                    height: 40px;
+                    text <=> root.secret-value;
+                    input-type: password;
+                    color: Theme.textPrimary;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    x: 0;
+                    y: 41px;
+                    width: 100%;
+                    height: 1px;
+                    background: Theme.borderSubtle;
+                }
+            }
+            SettingsActionButton {
+                width: 92px;
+                label: "Save key";
+                clicked => {
+                    let value = root.secret-value;
+                    root.secret-value = "";
+                    root.save-requested(root.env-name, value);
+                }
+            }
+        }
+    }
+    Rectangle {
+        x: 0;
+        y: parent.height - 1px;
+        width: 100%;
+        height: 1px;
+        background: Theme.borderSubtle;
     }
 }
 
 export component SettingsPage inherits Rectangle {
     in property <bool> dark-mode: true;
     in property <bool> follows-system: true;
+    in property <bool> search-shortcut-enabled: true;
     in property <bool> landscape-cards: false;
+    in property <bool> image-quality-high: false;
+    in property <int> worker-threads: 4;
+    in property <int> bitmap-ram-cap-mib: 16;
+    in property <string> cache-stats: "Cache statistics are loading…";
+    in property <bool> tmdb-key-configured: false;
+    in property <bool> tmdb-backup-configured: false;
+    in property <bool> trakt-key-configured: false;
+    in property <bool> mdblist-key-configured: false;
+    in property <bool> tvdb-key-configured: false;
+    in property <bool> fanart-key-configured: false;
+    in property <bool> omdb-key-configured: false;
+    in property <bool> anilist-key-configured: false;
+    in-out property <string> selected-section: "General";
+    in-out property <string> tmdb-api-key: "";
+    in-out property <string> search-query: "";
+    in-out property <bool> focus-search-requested: false;
     callback theme-mode-changed(bool);
     callback follow-system-requested();
     callback card-layout-changed(bool);
+    callback image-quality-changed(bool);
+    callback performance-settings-changed(int, int);
+    callback search-shortcut-enabled-changed(bool);
+    callback reset-settings-requested();
+    callback service-secret-save-requested(string, string);
+    callback settings-export-requested();
+    callback settings-import-requested();
+    callback profile-export-requested();
+    callback profile-import-requested();
+    callback clear-cache-requested();
+    callback delete-user-data-requested();
     callback onboarding-requested();
-    callback toast-requested(string);
+    callback tmdb-api-key-save-requested(string);
 
     width: 100%;
-    height: 710px;
+    height: 100%;
     background: transparent;
 
-    VerticalLayout {
-        x: 76px;
-        y: 64px;
-        width: min(860px, parent.width - 132px);
-        height: 620px;
-        spacing: 8px;
+    changed focus-search-requested => {
+        if (root.focus-search-requested) {
+            settings-search-input.focus();
+            root.focus-search-requested = false;
+        }
+    }
+
+    Rectangle {
+        x: 8px;
+        y: 0px;
+        width: 216px;
+        height: 32px;
+        border-radius: 16px;
+        border-width: 1px;
+        border-color: settings-search-input.has-focus ? Theme.luminous.with-alpha(0.35) : Theme.borderSubtle;
+        background: Theme.bgSurface;
+        animate border-color { duration: 150ms; }
+
+        Image {
+            x: 10px;
+            y: 8px;
+            width: 16px;
+            height: 16px;
+            source: @image-url("../../../cozi-ui/assets/icons/search.svg");
+            colorize: Theme.textSecondary;
+        }
+        if (root.search-query == ""): Text {
+            x: 34px;
+            width: parent.width - 66px;
+            height: 100%;
+            text: "Search settings";
+            color: Theme.textSecondary;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+        settings-search-input := TextInput {
+            x: 34px;
+            width: parent.width - 66px;
+            height: 100%;
+            text <=> root.search-query;
+            color: Theme.textPrimary;
+            font-size: 12px;
+            vertical-alignment: center;
+            accepted => {
+                let query = root.search-query.to-lowercase();
+                if (!query.is-empty) {
+                    if ("themes".starts-with(query) || "appearance".starts-with(query) || "theme".starts-with(query) || query.starts-with("dark") || query.starts-with("light") || query.starts-with("system")) {
+                        root.selected-section = "Appearance";
+                    } else if ("artwork".starts-with(query) || "catalog".starts-with(query) || "poster".starts-with(query) || "portrait".starts-with(query) || "landscape".starts-with(query) || query.starts-with("quality")) {
+                        root.selected-section = "Catalog";
+                    } else if ("services".starts-with(query) || "accounts".starts-with(query) || "provider".starts-with(query) || "api".starts-with(query) || "key".starts-with(query) || query.starts-with("tmdb") || query.starts-with("trakt") || query.starts-with("mdblist") || query.starts-with("tvdb") || query.starts-with("fanart") || query.starts-with("omdb") || query.starts-with("anilist")) {
+                        root.selected-section = "Services";
+                    } else if ("discovery".starts-with(query) || "profile".starts-with(query) || "personalization".starts-with(query) || "language".starts-with(query) || "genre".starts-with(query) || "favorite".starts-with(query)) {
+                        root.selected-section = "Personalization";
+                    } else if ("general".starts-with(query) || "keyboard".starts-with(query) || "shortcut".starts-with(query)) {
+                        root.selected-section = "General";
+                    } else if ("data".starts-with(query) || "storage".starts-with(query) || "cache".starts-with(query) || "backup".starts-with(query) || "export".starts-with(query) || "import".starts-with(query) || "delete".starts-with(query)) {
+                        root.selected-section = "Data";
+                    } else if ("performance".starts-with(query) || "worker".starts-with(query) || "memory".starts-with(query) || "ram".starts-with(query) || "cpu".starts-with(query)) {
+                        root.selected-section = "Performance";
+                    } else if ("about".starts-with(query) || "version".starts-with(query) || "cozi".starts-with(query)) {
+                        root.selected-section = "About";
+                    }
+                }
+            }
+        }
+        Rectangle {
+            x: parent.width - 28px;
+            y: 6px;
+            width: 20px;
+            height: 20px;
+            border-radius: 5px;
+            border-width: 1px;
+            border-color: Theme.borderSubtle;
+            background: transparent;
+            Text {
+                width: 100%;
+                height: 100%;
+                text: "/";
+                color: Theme.textSecondary;
+                font-size: 11px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    Text {
+        x: 16px;
+        y: 44px;
+        width: 216px;
+        height: 18px;
+        text: "Look";
+        color: Theme.textSecondary;
+        font-size: 10px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+
+    SettingsNavItem {
+        x: 8px;
+        y: 66px;
+        label: "Themes";
+        icon: "themes";
+        selected: root.selected-section == "Appearance";
+        clicked => { root.selected-section = "Appearance"; }
+    }
+    SettingsNavItem {
+        x: 8px;
+        y: 104px;
+        label: "Artwork";
+        icon: "catalog";
+        selected: root.selected-section == "Catalog";
+        clicked => { root.selected-section = "Catalog"; }
+    }
+
+
+    Text {
+        x: 16px;
+        y: 150px;
+        width: 216px;
+        height: 18px;
+        text: "Accounts";
+        color: Theme.textSecondary;
+        font-size: 10px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+    SettingsNavItem {
+        x: 8px;
+        y: 172px;
+        label: "Services";
+        icon: "services";
+        selected: root.selected-section == "Services";
+        clicked => { root.selected-section = "Services"; }
+    }
+    SettingsNavItem {
+        x: 8px;
+        y: 210px;
+        label: "Discovery profile";
+        icon: "profile";
+        selected: root.selected-section == "Personalization";
+        clicked => { root.selected-section = "Personalization"; }
+    }
+
+
+    Text {
+        x: 16px;
+        y: 256px;
+        width: 216px;
+        height: 18px;
+        text: "App";
+        color: Theme.textSecondary;
+        font-size: 10px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+    SettingsNavItem {
+        x: 8px;
+        y: 278px;
+        label: "General";
+        icon: "settings";
+        selected: root.selected-section == "General";
+        clicked => { root.selected-section = "General"; }
+    }
+    SettingsNavItem {
+        x: 8px;
+        y: 316px;
+        label: "Data & Storage";
+        icon: "data";
+        selected: root.selected-section == "Data";
+        clicked => { root.selected-section = "Data"; }
+    }
+    SettingsNavItem {
+        x: 8px;
+        y: 354px;
+        label: "Performance";
+        icon: "advanced";
+        selected: root.selected-section == "Performance";
+        clicked => { root.selected-section = "Performance"; }
+    }
+    SettingsNavItem {
+        x: 8px;
+        y: 392px;
+        label: "About";
+        icon: "about";
+        selected: root.selected-section == "About";
+        clicked => { root.selected-section = "About"; }
+    }
+
+    Rectangle {
+        x: 236px;
+        y: 20px;
+        width: 1px;
+        height: parent.height - 40px;
+        background: Theme.borderSubtle.with-alpha(0.65);
+    }
+
+    Flickable {
+        x: 260px;
+        y: 20px;
+        width: max(0px, min(1120px, parent.width - 284px));
+        height: max(0px, parent.height - 40px);
+        content-height: settings-content.height;
+        interactive: true;
+
+        settings-content := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: max(
+                parent.height,
+                root.selected-section == "Services" ? 760px
+                    : root.selected-section == "Data" ? 480px
+                    : root.selected-section == "Performance" ? 360px
+                    : 240px
+            );
+            min-width: 0px;
+            spacing: 0px;
+
+        HorizontalLayout {
+            width: 100%;
+            height: 32px;
+            spacing: 10px;
+            Rectangle {
+                width: 44px;
+                height: 22px;
+                border-radius: 4px;
+                background: Theme.luminous.with-alpha(0.16);
+                Text {
+                    width: 100%;
+                    height: 100%;
+                    text: "USER";
+                    color: Theme.luminous;
+                    font-size: 9px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            Text {
+                width: 140px;
+                height: 100%;
+                text: "Cozi";
+                color: Theme.textPrimary;
+                font-size: 14px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
 
         Text {
             width: 100%;
-            height: 38px;
-            text: "Settings";
+            height: 40px;
+            text: root.selected-section;
             color: Theme.textPrimary;
-            font-size: 28px;
-            font-weight: 700;
+            font-size: 24px;
+            font-weight: 600;
             vertical-alignment: center;
         }
         Text {
             width: 100%;
-            height: 24px;
-            text: "Make Cozi feel right on this device.";
+            height: 38px;
+            text: root.selected-section == "General" ? "Manage everyday behavior and keyboard shortcuts."
+                : root.selected-section == "Appearance" ? "Choose how Cozi looks on this device."
+                : root.selected-section == "Catalog" ? "Adjust the way movie and series artwork is presented."
+                : root.selected-section == "Services" ? "Use your own provider keys; saved credentials stay hidden."
+                : root.selected-section == "Personalization" ? "Tune recommendations to your languages, genres, and favorites."
+                : root.selected-section == "Data" ? "Manage settings, local catalog caches, and personal data."
+                : root.selected-section == "Performance" ? "Balance image quality and resource use for this device."
+                : "Information about this Cozi installation.";
             color: Theme.textSecondary;
             font-size: 13px;
-            vertical-alignment: center;
+            vertical-alignment: top;
+            wrap: word-wrap;
         }
 
         Rectangle {
             width: 100%;
-            height: 192px;
-            border-radius: 14px;
-            border-width: 1px;
-            border-color: Theme.borderSubtle;
-            background: Theme.bgSurface;
+            height: 1px;
+            background: Theme.borderSubtle;
+        }
 
-            VerticalLayout {
-                x: 20px;
-                y: 16px;
-                width: parent.width - 40px;
-                height: parent.height - 32px;
-                spacing: 6px;
-
-                Text {
-                    width: 100%;
-                    height: 24px;
-                    text: "Appearance";
-                    color: Theme.textPrimary;
-                    font-size: 15px;
-                    font-weight: 650;
-                    vertical-alignment: center;
-                }
-                Text {
-                    width: 100%;
-                    height: 20px;
-                    text: "Use your system theme or choose a mode.";
-                    color: Theme.textSecondary;
-                    font-size: 12px;
-                    vertical-alignment: center;
-                }
-                HorizontalLayout {
-                    width: 100%;
-                    height: 40px;
-                    spacing: 8px;
+        if (root.selected-section == "General"): VerticalLayout {
+            width: 100%;
+            spacing: 0px;
+            HorizontalLayout {
+                width: 100%;
+                height: 88px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    min-width: 0px;
+                    spacing: 5px;
                     Text {
-                        width: 132px;
-                        height: 100%;
-                        text: "Theme";
+                        width: 100%;
+                        height: 22px;
+                        text: "Keyboard shortcuts";
                         color: Theme.textPrimary;
                         font-size: 13px;
+                        font-weight: 550;
                         vertical-alignment: center;
                     }
+                    Text {
+                        width: 100%;
+                        height: 38px;
+                        text: "Use the platform search shortcut; Escape returns from Search.";
+                        color: Theme.textSecondary;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+                HorizontalLayout {
+                    width: 360px;
+                    height: 100%;
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Text {
+                        width: 120px;
+                        height: 100%;
+                        text: "Ctrl+K / ⌘K  Search\nEsc  Back";
+                        color: Theme.textSecondary;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    SettingsActionButton {
+                        width: 96px;
+                        label: root.search-shortcut-enabled ? "Shortcut on" : "Shortcut off";
+                        clicked => { root.search-shortcut-enabled-changed(!root.search-shortcut-enabled); }
+                    }
+                    SettingsActionButton {
+                        width: 128px;
+                        label: "Reset defaults";
+                        clicked => { root.reset-settings-requested(); }
+                    }
+                }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+        }
+
+        if (root.selected-section == "Appearance"): VerticalLayout {
+            width: 100%;
+            spacing: 0px;
+            HorizontalLayout {
+                width: 100%;
+                height: 80px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    min-width: 0px;
+                    spacing: 5px;
+                    Text {
+                        width: 100%;
+                        height: 22px;
+                        text: "Theme mode";
+                        color: Theme.textPrimary;
+                        font-size: 13px;
+                        font-weight: 550;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        width: 100%;
+                        height: 40px;
+                        text: "Use the system appearance or select a fixed light or dark theme.";
+                        color: Theme.textSecondary;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+                HorizontalLayout {
+                    width: 248px;
+                    height: 100%;
+                    spacing: 4px;
+                    cross-axis-alignment: center;
                     SettingChoice {
+                        width: 88px;
                         label: "System";
                         selected: root.follows-system;
                         clicked => { root.follow-system-requested(); }
                     }
                     SettingChoice {
+                        width: 76px;
                         label: "Light";
                         selected: !root.follows-system && !root.dark-mode;
                         clicked => { root.theme-mode-changed(false); }
                     }
                     SettingChoice {
+                        width: 76px;
                         label: "Dark";
                         selected: !root.follows-system && root.dark-mode;
                         clicked => { root.theme-mode-changed(true); }
                     }
                 }
             }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
         }
 
-        Rectangle {
+        if (root.selected-section == "Catalog"): VerticalLayout {
             width: 100%;
-            height: 144px;
-            border-radius: 14px;
-            border-width: 1px;
-            border-color: Theme.borderSubtle;
-            background: Theme.bgSurface;
-
-            VerticalLayout {
-                x: 20px;
-                y: 16px;
-                width: parent.width - 40px;
-                height: parent.height - 32px;
-                spacing: 6px;
-
-                Text {
-                    width: 100%;
-                    height: 24px;
-                    text: "Catalog cards";
-                    color: Theme.textPrimary;
-                    font-size: 15px;
-                    font-weight: 650;
-                    vertical-alignment: center;
-                }
-                Text {
-                    width: 100%;
-                    height: 20px;
-                    text: "Choose the artwork shape used in movie and series rows.";
-                    color: Theme.textSecondary;
-                    font-size: 12px;
-                    vertical-alignment: center;
-                }
-                HorizontalLayout {
-                    width: 100%;
-                    height: 40px;
-                    spacing: 8px;
+            spacing: 0px;
+            HorizontalLayout {
+                width: 100%;
+                height: 80px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    min-width: 0px;
+                    spacing: 5px;
                     Text {
-                        width: 132px;
-                        height: 100%;
-                        text: "Artwork";
+                        width: 100%;
+                        height: 22px;
+                        text: "Artwork layout";
                         color: Theme.textPrimary;
                         font-size: 13px;
+                        font-weight: 550;
                         vertical-alignment: center;
                     }
+                    Text {
+                        width: 100%;
+                        height: 40px;
+                        text: "Choose the shape used for movie and series cards.";
+                        color: Theme.textSecondary;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+                HorizontalLayout {
+                    width: 188px;
+                    height: 100%;
+                    spacing: 4px;
+                    cross-axis-alignment: center;
                     SettingChoice {
+                        width: 92px;
                         label: "Portrait";
                         selected: !root.landscape-cards;
                         clicked => { root.card-layout-changed(false); }
                     }
                     SettingChoice {
+                        width: 92px;
                         label: "Landscape";
                         selected: root.landscape-cards;
                         clicked => { root.card-layout-changed(true); }
                     }
                 }
             }
+            HorizontalLayout {
+                width: 100%;
+                height: 80px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    spacing: 4px;
+                    Text {
+                        width: 100%;
+                        height: 22px;
+                        text: "Image quality";
+                        color: Theme.textPrimary;
+                        font-size: 13px;
+                        font-weight: 550;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        width: 100%;
+                        height: 38px;
+                        text: "High quality requests larger artwork and uses more bandwidth and memory.";
+                        color: Theme.textSecondary;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+                HorizontalLayout {
+                    width: 188px;
+                    height: 100%;
+                    spacing: 4px;
+                    cross-axis-alignment: center;
+                    SettingChoice {
+                        width: 92px;
+                        label: "Standard";
+                        selected: !root.image-quality-high;
+                        clicked => { root.image-quality-changed(false); }
+                    }
+                    SettingChoice {
+                        width: 92px;
+                        label: "High";
+                        selected: root.image-quality-high;
+                        clicked => { root.image-quality-changed(true); }
+                    }
+                }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
         }
 
-        Rectangle {
+        if (root.selected-section == "Services"): VerticalLayout {
             width: 100%;
-            height: 74px;
-            border-radius: 14px;
-            border-width: 1px;
-            border-color: Theme.borderSubtle;
-            background: Theme.bgSurface;
-            VerticalLayout {
-                x: 20px;
-                y: 12px;
-                width: parent.width - 40px;
-                height: parent.height - 24px;
-                spacing: 4px;
-                Text {
-                    width: 100%;
-                    height: 22px;
-                    text: "Desktop shortcuts";
-                    color: Theme.textPrimary;
-                    font-size: 13px;
-                    font-weight: 650;
-                    vertical-alignment: center;
-                }
-                Text {
-                    width: 100%;
-                    height: 20px;
-                    text: "Ctrl+K  Search    ·    Esc  Close search    ·    Right-click a title for actions";
-                    color: Theme.textSecondary;
-                    font-size: 11px;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
+            spacing: 0px;
+            Text {
+                width: 100%;
+                height: 40px;
+                text: "Environment variables override saved keys while set. Keys are stored locally in the OS config directory.";
+                color: Theme.textSecondary;
+                font-size: 11px;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            ServiceKeyRow {
+                label: "TMDB Read Access Token";
+                env-name: "TMDB_API_KEY";
+                configured: root.tmdb-key-configured;
+                save-requested(name, value) => { root.service-secret-save-requested(name, value); }
+            }
+            ServiceKeyRow {
+                label: "TMDB backup API key";
+                env-name: "TMDB_API_KEY_BACKUP";
+                configured: root.tmdb-backup-configured;
+                save-requested(name, value) => { root.service-secret-save-requested(name, value); }
+            }
+            ServiceKeyRow {
+                label: "Trakt client ID";
+                env-name: "TRAKT_CLIENT_ID";
+                configured: root.trakt-key-configured;
+                save-requested(name, value) => { root.service-secret-save-requested(name, value); }
+            }
+            ServiceKeyRow {
+                label: "MDBList API key";
+                env-name: "MDBLIST_API_KEY";
+                configured: root.mdblist-key-configured;
+                save-requested(name, value) => { root.service-secret-save-requested(name, value); }
+            }
+            ServiceKeyRow {
+                label: "TVDB API key";
+                env-name: "TVDB_API_KEY";
+                configured: root.tvdb-key-configured;
+                save-requested(name, value) => { root.service-secret-save-requested(name, value); }
+            }
+            ServiceKeyRow {
+                label: "Fanart API key";
+                env-name: "FANART_API_KEY";
+                configured: root.fanart-key-configured;
+                save-requested(name, value) => { root.service-secret-save-requested(name, value); }
+            }
+            ServiceKeyRow {
+                label: "OMDb API key";
+                env-name: "OMDB_API_KEY";
+                configured: root.omdb-key-configured;
+                save-requested(name, value) => { root.service-secret-save-requested(name, value); }
+            }
+            ServiceKeyRow {
+                label: "AniList client ID";
+                env-name: "ANILIST_CLIENT_ID";
+                configured: root.anilist-key-configured;
+                save-requested(name, value) => { root.service-secret-save-requested(name, value); }
             }
         }
 
-        Rectangle {
+        if (root.selected-section == "Personalization"): VerticalLayout {
             width: 100%;
-            height: 86px;
-            background: transparent;
-            Rectangle {
-                x: 0;
-                y: 0;
-                width: min(260px, parent.width);
-                height: 78px;
-                border-radius: 4px;
-                border-width: 1px;
-                border-color: Theme.borderSubtle;
-                background: transparent;
-                Text {
-                    x: 14px;
-                    y: 8px;
-                    width: parent.width - 28px;
-                    height: 22px;
-                    text: "Personalize Cozi";
-                    color: Theme.textPrimary;
-                    font-size: 13px;
-                    font-weight: 600;
-                    vertical-alignment: center;
+            spacing: 0px;
+            HorizontalLayout {
+                width: 100%;
+                height: 88px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    spacing: 5px;
+                    Text {
+                        width: 100%;
+                        height: 22px;
+                        text: "Discovery profile";
+                        color: Theme.textPrimary;
+                        font-size: 13px;
+                        font-weight: 550;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        width: 100%;
+                        height: 40px;
+                        text: "Edit your languages, genres, favorite people, and seed titles.";
+                        color: Theme.textSecondary;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
                 }
-                Text {
-                    x: 14px;
-                    y: 32px;
-                    width: parent.width - 28px;
-                    height: 34px;
-                    text: "Edit your languages, genres, and seed picks.";
-                    color: Theme.textSecondary;
-                    font-size: 11px;
-                    wrap: word-wrap;
-                }
-                TouchArea {
-                    width: parent.width;
-                    height: parent.height;
-                    mouse-cursor: pointer;
+                SettingsActionButton {
+                    width: 116px;
+                    label: "Edit profile";
                     clicked => { root.onboarding-requested(); }
                 }
+                SettingsActionButton {
+                    width: 92px;
+                    label: "Export";
+                    clicked => { root.profile-export-requested(); }
+                }
+                SettingsActionButton {
+                    width: 92px;
+                    label: "Import";
+                    clicked => { root.profile-import-requested(); }
+                }
             }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+        }
+
+        if (root.selected-section == "Data"): VerticalLayout {
+            width: 100%;
+            spacing: 0px;
+            HorizontalLayout {
+                width: 100%;
+                height: 68px;
+                cross-axis-alignment: center;
+                Text {
+                    width: 100%;
+                    height: 100%;
+                    text: root.cache-stats;
+                    color: Theme.textSecondary;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+            HorizontalLayout {
+                width: 100%;
+                height: 88px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text { width: 100%; height: 22px; text: "Settings backup"; color: Theme.textPrimary; font-size: 13px; font-weight: 550; vertical-alignment: center; }
+                    Text { width: 100%; height: 40px; text: "Export or import preferences as JSON. API keys are never included."; color: Theme.textSecondary; font-size: 12px; wrap: word-wrap; }
+                }
+                SettingsActionButton { label: "Export JSON"; clicked => { root.settings-export-requested(); } }
+                SettingsActionButton { label: "Import JSON"; clicked => { root.settings-import-requested(); } }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+            HorizontalLayout {
+                width: 100%;
+                height: 88px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text { width: 100%; height: 22px; text: "Catalog and image cache"; color: Theme.textPrimary; font-size: 13px; font-weight: 550; vertical-alignment: center; }
+                    Text { width: 100%; height: 40px; text: "Cached catalogs are saved automatically and can be downloaded again."; color: Theme.textSecondary; font-size: 12px; wrap: word-wrap; }
+                }
+                SettingsActionButton { label: "Clear cache"; clicked => { root.clear-cache-requested(); } }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+            HorizontalLayout {
+                width: 100%;
+                height: 88px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text { width: 100%; height: 22px; text: "Personal data"; color: Theme.textPrimary; font-size: 13px; font-weight: 550; vertical-alignment: center; }
+                    Text { width: 100%; height: 40px; text: "Delete the discovery profile, library, watch progress, and personal overrides."; color: Theme.textSecondary; font-size: 12px; wrap: word-wrap; }
+                }
+                SettingsActionButton { label: "Delete data"; clicked => { root.delete-user-data-requested(); } }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+        }
+
+        if (root.selected-section == "Performance"): VerticalLayout {
+            width: 100%;
+            spacing: 0px;
+            HorizontalLayout {
+                width: 100%;
+                height: 100px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    spacing: 4px;
+                    Text { width: 100%; height: 22px; text: "Engine worker threads"; color: Theme.textPrimary; font-size: 13px; font-weight: 550; vertical-alignment: center; }
+                    Text { width: 100%; height: 48px; text: "More workers may improve throughput and use more CPU. Applies after restart."; color: Theme.textSecondary; font-size: 12px; wrap: word-wrap; }
+                }
+                HorizontalLayout {
+                    width: 176px;
+                    height: 100%;
+                    spacing: 4px;
+                    cross-axis-alignment: center;
+                    SettingChoice { width: 40px; label: "1"; selected: root.worker-threads == 1; clicked => { root.performance-settings-changed(1, root.bitmap-ram-cap-mib); } }
+                    SettingChoice { width: 40px; label: "2"; selected: root.worker-threads == 2; clicked => { root.performance-settings-changed(2, root.bitmap-ram-cap-mib); } }
+                    SettingChoice { width: 40px; label: "4"; selected: root.worker-threads == 4; clicked => { root.performance-settings-changed(4, root.bitmap-ram-cap-mib); } }
+                    SettingChoice { width: 40px; label: "8"; selected: root.worker-threads == 8; clicked => { root.performance-settings-changed(8, root.bitmap-ram-cap-mib); } }
+                }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+            HorizontalLayout {
+                width: 100%;
+                height: 100px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    spacing: 4px;
+                    Text { width: 100%; height: 22px; text: "Decoded image memory"; color: Theme.textPrimary; font-size: 13px; font-weight: 550; vertical-alignment: center; }
+                    Text { width: 100%; height: 48px; text: "Sets the engine image-cache budget. Larger values help high-quality artwork; applies after restart."; color: Theme.textSecondary; font-size: 12px; wrap: word-wrap; }
+                }
+                HorizontalLayout {
+                    width: 176px;
+                    height: 100%;
+                    spacing: 4px;
+                    cross-axis-alignment: center;
+                    SettingChoice { width: 52px; label: "16M"; selected: root.bitmap-ram-cap-mib == 16; clicked => { root.performance-settings-changed(root.worker-threads, 16); } }
+                    SettingChoice { width: 52px; label: "32M"; selected: root.bitmap-ram-cap-mib == 32; clicked => { root.performance-settings-changed(root.worker-threads, 32); } }
+                    SettingChoice { width: 52px; label: "64M"; selected: root.bitmap-ram-cap-mib == 64; clicked => { root.performance-settings-changed(root.worker-threads, 64); } }
+                }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+        }
+
+        if (root.selected-section == "About"): VerticalLayout {
+            width: 100%;
+            spacing: 0px;
+            HorizontalLayout {
+                width: 100%;
+                height: 88px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    min-width: 0px;
+                    spacing: 5px;
+                    Text {
+                        width: 100%;
+                        height: 22px;
+                        text: "Cozi desktop";
+                        color: Theme.textPrimary;
+                        font-size: 13px;
+                        font-weight: 550;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        width: 100%;
+                        height: 40px;
+                        text: "A personal place to discover movies, series, and anime.";
+                        color: Theme.textSecondary;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+        }
         }
     }
 }

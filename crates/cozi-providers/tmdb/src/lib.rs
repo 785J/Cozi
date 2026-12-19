@@ -266,6 +266,7 @@ impl TmdbClient {
                             id: cast.id,
                             name: cast.name.clone(),
                             department: "Acting".into(),
+                            profile_path: cast.profile_path.clone(),
                         },
                         0,
                     )
@@ -281,6 +282,7 @@ impl TmdbClient {
                             id: crew.id,
                             name: crew.name.clone(),
                             department: "Directing".into(),
+                            profile_path: crew.profile_path.clone(),
                         },
                         0,
                     )
@@ -331,6 +333,7 @@ impl TmdbClient {
                 id: person.id,
                 name: person.name,
                 department: person.known_for_department,
+                profile_path: person.profile_path,
             })
             .collect();
         Ok((people, host))
@@ -1111,6 +1114,7 @@ struct TmdbCrewDto {
     id: i64,
     name: String,
     department: String,
+    profile_path: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1125,6 +1129,7 @@ struct TmdbPersonDto {
     id: i64,
     name: String,
     known_for_department: String,
+    profile_path: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]

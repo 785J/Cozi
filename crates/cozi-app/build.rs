@@ -4,6 +4,7 @@ fn main() {
     for path in [
         "ui/app.slint",
         "ui/pages/search_page.slint",
+        "ui/pages/settings_page.slint",
         "../cozi-theme/ui/theme.slint",
         "../cozi-ui/ui/models.slint",
         "../cozi-ui/ui/components/continue_card.slint",

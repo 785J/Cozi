@@ -231,6 +231,13 @@ const USER_MIGRATIONS: &[&str] = &[
         PRIMARY KEY(media_id, media_type)
     );
     "#,
+    r#"
+    CREATE TABLE IF NOT EXISTS recent_searches (
+        query TEXT PRIMARY KEY COLLATE NOCASE,
+        searched_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS recent_searches_time_idx ON recent_searches(searched_at DESC);
+    "#,
 ];
 
 pub fn migrate_cache_db(conn: &Connection) -> Result<()> {

@@ -193,6 +193,25 @@ component WatchProviderRail inherits Rectangle {
         font-weight: 700;
         vertical-alignment: center;
     }
+    if (root.selected-provider-id != 0): Text {
+        x: max(0px, parent.width - 100px);
+        y: 0;
+        width: min(100px, parent.width);
+        height: 32px;
+        text: "Show all";
+        color: Theme.luminous;
+        font-size: 12px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    if (root.selected-provider-id != 0): TouchArea {
+        x: max(0px, parent.width - 108px);
+        y: 0;
+        width: min(108px, parent.width);
+        height: 32px;
+        mouse-cursor: pointer;
+        clicked => { root.provider-selected(0); }
+    }
 
     flick := Flickable {
         x: 0;
@@ -219,47 +238,42 @@ component WatchProviderRail inherits Rectangle {
                 background: transparent;
 
                 Rectangle {
-                    x: 14px;
-                    y: 0;
-                    width: 100px;
-                    height: 100px;
-                    border-radius: 18px;
-                    border-width: root.selected-provider-id == provider.id ? 2px : 1px;
-                    border-color: root.selected-provider-id == provider.id ? Theme.luminous : Theme.borderSubtle;
+                    x: 23px;
+                    y: 4px;
+                    width: 82px;
+                    height: 82px;
+                    border-radius: 16px;
                     background: Theme.bgSurface;
                     clip: true;
 
-                    Rectangle {
-                        x: 6px;
-                        y: 6px;
-                        width: 86px;
-                        height: 86px;
-                        border-radius: 13px;
-                        background: Theme.bgCanvas;
-                        clip: true;
-
-                        if (provider.has-logo): Image {
-                            width: 100%;
-                            height: 100%;
-                            source: provider.logo;
-                            image-fit: contain;
-                        }
-                        if (!provider.has-logo): Text {
-                            width: 100%;
-                            height: 100%;
-                            text: "TV";
-                            color: Theme.textPrimary;
-                            font-size: 32px;
-                            font-weight: 700;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
+                    if (provider.has-logo): Image {
+                        width: 100%;
+                        height: 100%;
+                        source: provider.logo;
+                        image-fit: contain;
                     }
+                    if (!provider.has-logo): Text {
+                        width: 100%;
+                        height: 100%;
+                        text: "···";
+                        color: Theme.textSecondary;
+                        font-size: 18px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                if (root.selected-provider-id == provider.id): Rectangle {
+                    x: 52px;
+                    y: 90px;
+                    width: 24px;
+                    height: 2px;
+                    border-radius: 1px;
+                    background: Theme.luminous;
                 }
 
                 Text {
                     x: 0;
-                    y: 104px;
+                    y: 98px;
                     width: root.item-width;
                     height: 38px;
                     text: provider.name;
@@ -346,6 +360,22 @@ export component MainWindow inherits Window {
     out property <length> hero-height: min(680px, max(360px, min(root.width * 0.5625, root.height * 0.75)));
 
     in-out property <bool> landscape-cards: false;
+    in-out property <bool> image-quality-high: false;
+    in-out property <int> worker-threads: 4;
+    in-out property <int> bitmap-ram-cap-mib: 16;
+    in-out property <bool> search-shortcut-enabled: true;
+    in-out property <bool> settings-search-focus-requested: false;
+    in-out property <bool> quick-search-visible: false;
+    in-out property <string> quick-search-query: "";
+    in-out property <string> cache-stats: "Cache statistics are loading…";
+    in-out property <bool> tmdb-key-configured: false;
+    in-out property <bool> tmdb-backup-configured: false;
+    in-out property <bool> trakt-key-configured: false;
+    in-out property <bool> mdblist-key-configured: false;
+    in-out property <bool> tvdb-key-configured: false;
+    in-out property <bool> fanart-key-configured: false;
+    in-out property <bool> omdb-key-configured: false;
+    in-out property <bool> anilist-key-configured: false;
     in-out property <bool> custom-titlebar: false;
     in-out property <string> toast-message: "";
     in-out property <string> page-title: "";
@@ -362,6 +392,7 @@ export component MainWindow inherits Window {
     in-out property <[MediaSummary]> search-results: [];
     in-out property <[MediaSummary]> popular-titles: [];
     in-out property <[MediaSummary]> recently-viewed: [];
+    in-out property <[string]> recent-searches: [];
     in-out property <bool> search-loading: false;
     in-out property <string> search-filter: "All";
     in-out property <bool> dark-mode: true;
@@ -383,9 +414,12 @@ export component MainWindow inherits Window {
     callback onboarding-skip-requested();
     callback onboarding-next-requested();
     callback search-requested(string);
+    callback search-committed(string);
     callback search-filter-selected(string);
+    callback clear-search-history-requested();
     callback clear-recent-searches();
     callback refresh-requested();
+    callback refresh-all-requested();
     callback image-info-requested(string);
     callback add-requested(string);
     callback play-requested(string);
@@ -393,6 +427,20 @@ export component MainWindow inherits Window {
     callback theme-mode-changed(bool);
     callback follow-system-requested();
     callback card-layout-changed(bool);
+    callback image-quality-changed(bool);
+    callback performance-settings-changed(int, int);
+    callback search-shortcut-enabled-changed(bool);
+    callback quick-search-activity();
+    callback quick-search-dismissed();
+    callback reset-settings-requested();
+    callback service-secret-save-requested(string, string);
+    callback settings-export-requested();
+    callback settings-import-requested();
+    callback profile-export-requested();
+    callback profile-import-requested();
+    callback clear-cache-requested();
+    callback delete-user-data-requested();
+    callback tmdb-api-key-save-requested(string);
     callback minimize-requested();
     callback maximize-requested();
     callback close-requested();
@@ -419,14 +467,95 @@ export component MainWindow inherits Window {
             background: Theme.bgCanvas;
         }
 
-        capture-key-pressed(event) => {
-            if (event.modifiers.control && (event.text == "k" || event.text == "K")) {
-                if (root.active-page != "Search") {
-                    root.search-return-page = root.active-page;
-                    root.page-selected("Search");
-                } else {
-                    root.page-selected(root.search-return-page);
+        if (root.active-page != "Onboarding"): ContextMenuArea {
+            x: 76px;
+            y: 60px;
+            width: max(0px, parent.width - 76px);
+            height: max(0px, parent.height - 60px);
+            Menu {
+                MenuItem {
+                    title: "Search";
+                    icon: @image-url("../../cozi-ui/assets/icons/search.svg");
+                    activated => {
+                        if (root.active-page != "Search") {
+                            root.search-return-page = root.active-page;
+                        }
+                        root.quick-search-query = "";
+                        root.quick-search-visible = true;
+                        root.quick-search-activity();
+                    }
                 }
+                MenuSeparator {}
+                MenuItem {
+                    title: "Refresh home";
+                    icon: @image-url("../../cozi-ui/assets/icons/home.svg");
+                    activated => { root.refresh-requested(); }
+                }
+                MenuItem {
+                    title: "Refresh all data";
+                    icon: @image-url("../../cozi-ui/assets/icons/sparkles.svg");
+                    activated => { root.refresh-all-requested(); }
+                }
+                MenuSeparator {}
+                MenuItem {
+                    title: "Home";
+                    icon: @image-url("../../cozi-ui/assets/icons/home.svg");
+                    activated => { root.page-selected("Home"); }
+                }
+                MenuItem {
+                    title: "Movies";
+                    icon: @image-url("../../cozi-ui/assets/icons/clapperboard.svg");
+                    activated => { root.page-selected("Movies"); }
+                }
+                MenuItem {
+                    title: "Series";
+                    icon: @image-url("../../cozi-ui/assets/icons/tv.svg");
+                    activated => { root.page-selected("TV"); }
+                }
+                MenuItem {
+                    title: "Anime";
+                    icon: @image-url("../../cozi-ui/assets/icons/anime.svg");
+                    activated => { root.page-selected("Anime"); }
+                }
+                MenuSeparator {}
+                MenuItem {
+                    title: "Settings";
+                    icon: @image-url("../../cozi-ui/assets/icons/settings.svg");
+                    activated => { root.page-selected("Settings"); }
+                }
+                MenuSeparator {}
+                MenuItem {
+                    title: "Clear search history";
+                    icon: @image-url("../../cozi-ui/assets/icons/search.svg");
+                    activated => { root.clear-search-history-requested(); }
+                }
+            }
+        }
+
+        key-pressed(event) => {
+            if (root.active-page == "Settings" && event.text == "/") {
+                root.settings-search-focus-requested = true;
+                EventResult.accept
+            } else if (root.search-shortcut-enabled
+                && (event.modifiers.control || event.modifiers.meta)
+                && (event.text == "k" || event.text == "K")) {
+                if (root.quick-search-visible) {
+                    root.quick-search-visible = false;
+                    root.quick-search-query = "";
+                    root.quick-search-dismissed();
+                } else {
+                    if (root.active-page != "Search") {
+                        root.search-return-page = root.active-page;
+                    }
+                    root.quick-search-query = "";
+                    root.quick-search-visible = true;
+                    root.quick-search-activity();
+                }
+                EventResult.accept
+            } else if (root.quick-search-visible && event.text == Key.Escape) {
+                root.quick-search-visible = false;
+                root.quick-search-query = "";
+                root.quick-search-dismissed();
                 EventResult.accept
             } else if (root.active-page == "Search" && event.text == Key.Escape) {
                 root.page-selected(root.search-return-page);
@@ -449,7 +578,7 @@ export component MainWindow inherits Window {
                 y: 0;
                 width: 100%;
                 height: 100%;
-                visible: root.active-page != "Search" && root.active-page != "Onboarding";
+                visible: root.active-page != "Search" && root.active-page != "Onboarding" && root.active-page != "Settings";
                 content-height: page-content.height;
 
                 page-content := VerticalLayout {
@@ -615,7 +744,7 @@ export component MainWindow inherits Window {
                         padding-right: 24px;
                         padding-bottom: 24px;
                         spacing: 24px;
-                        if (root.active-page == "Home" && root.continue-items.length > 0): ContinueHistoryRail {
+                        if (root.active-page == "Home" && root.selected-watch-provider == 0 && root.continue-items.length > 0): ContinueHistoryRail {
                             width: 100%;
                             items: root.continue-items;
                             skeleton-phase: root.skeleton-phase;
@@ -628,6 +757,15 @@ export component MainWindow inherits Window {
                             info-requested(id) => { root.image-info-requested(id); }
                             add-requested(id) => { root.add-requested(id); }
                             play-requested(id) => { root.play-requested(id); }
+                            search-requested(query) => {
+                                if (root.active-page != "Search") {
+                                    root.search-return-page = root.active-page;
+                                }
+                                root.search-query = query;
+                                root.search-requested(query);
+                                root.search-committed(query);
+                                root.page-selected("Search");
+                            }
                         }
                     }
 
@@ -710,37 +848,89 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    if (root.active-page == "Settings"): SettingsPage {
-                        width: parent.width;
-                        dark-mode: root.dark-mode;
-                        follows-system: root.follows-system;
-                        landscape-cards: root.landscape-cards;
-                        theme-mode-changed(dark) => {
-                            root.dark-mode = dark;
-                            root.follows-system = false;
-                            root.theme-mode-changed(dark);
-                            root.toast-message = dark ? "Dark appearance selected" : "Light appearance selected";
-                        }
-                        follow-system-requested => {
-                            root.follows-system = true;
-                            root.follow-system-requested();
-                            root.toast-message = "Following system appearance";
-                        }
-                        card-layout-changed(landscape) => {
-                            root.landscape-cards = landscape;
-                            root.card-layout-changed(landscape);
-                            root.toast-message = landscape ? "Landscape cards selected" : "Portrait cards selected";
-                        }
-                        onboarding-requested => { root.edit-onboarding-requested(); }
-                    }
+
                 }
             }
+        }
+
+        if (root.active-page == "Settings"): SettingsPage {
+            x: 76px;
+            y: 60px;
+            width: max(0px, root.width - 76px);
+            height: max(0px, root.height - 60px);
+            dark-mode: root.dark-mode;
+            follows-system: root.follows-system;
+            landscape-cards: root.landscape-cards;
+            image-quality-high: root.image-quality-high;
+            worker-threads: root.worker-threads;
+            bitmap-ram-cap-mib: root.bitmap-ram-cap-mib;
+            search-shortcut-enabled: root.search-shortcut-enabled;
+            focus-search-requested <=> root.settings-search-focus-requested;
+            cache-stats: root.cache-stats;
+            tmdb-key-configured: root.tmdb-key-configured;
+            tmdb-backup-configured: root.tmdb-backup-configured;
+            trakt-key-configured: root.trakt-key-configured;
+            mdblist-key-configured: root.mdblist-key-configured;
+            tvdb-key-configured: root.tvdb-key-configured;
+            fanart-key-configured: root.fanart-key-configured;
+            omdb-key-configured: root.omdb-key-configured;
+            anilist-key-configured: root.anilist-key-configured;
+            service-secret-save-requested(name, value) => {
+                root.service-secret-save-requested(name, value);
+            }
+            settings-export-requested => { root.settings-export-requested(); }
+            settings-import-requested => { root.settings-import-requested(); }
+            profile-export-requested => { root.profile-export-requested(); }
+            profile-import-requested => { root.profile-import-requested(); }
+            clear-cache-requested => { root.clear-cache-requested(); }
+            delete-user-data-requested => { root.delete-user-data-requested(); }
+            reset-settings-requested => {
+                root.dark-mode = true;
+                root.follows-system = true;
+                root.landscape-cards = false;
+                root.image-quality-high = false;
+                root.worker-threads = 4;
+                root.bitmap-ram-cap-mib = 16;
+                root.search-shortcut-enabled = true;
+                root.reset-settings-requested();
+            }
+            tmdb-api-key-save-requested(key) => { root.tmdb-api-key-save-requested(key); }
+            theme-mode-changed(dark) => {
+                root.dark-mode = dark;
+                root.follows-system = false;
+                root.theme-mode-changed(dark);
+                root.toast-message = dark ? "Dark appearance selected" : "Light appearance selected";
+            }
+            follow-system-requested => {
+                root.follows-system = true;
+                root.follow-system-requested();
+                root.toast-message = "Following system appearance";
+            }
+            card-layout-changed(landscape) => {
+                root.landscape-cards = landscape;
+                root.card-layout-changed(landscape);
+                root.toast-message = landscape ? "Landscape cards selected" : "Portrait cards selected";
+            }
+            image-quality-changed(high-quality) => {
+                root.image-quality-high = high-quality;
+                root.image-quality-changed(high-quality);
+                root.toast-message = high-quality ? "High image quality selected" : "Standard image quality selected";
+            }
+            search-shortcut-enabled-changed(enabled) => {
+                root.search-shortcut-enabled = enabled;
+                root.search-shortcut-enabled-changed(enabled);
+            }
+            performance-settings-changed(workers, ram-mib) => {
+                root.worker-threads = workers;
+                root.bitmap-ram-cap-mib = ram-mib;
+                root.performance-settings-changed(workers, ram-mib);
+            }
+            onboarding-requested => { root.edit-onboarding-requested(); }
         }
 
         Rectangle {
             x: 0;
             y: 0;
-            visible: root.active-page != "Onboarding";
             width: 112px;
             height: 100%;
             background: @linear-gradient(90deg, Theme.bgCanvas.with-alpha(Theme.dark ? 0.96 : 0.12) 0%, Theme.bgCanvas.with-alpha(0) 100%);
@@ -761,16 +951,38 @@ export component MainWindow inherits Window {
         TopBar {
             x: 0;
             y: 0;
-            visible: root.active-page != "Onboarding";
             maximized: root.window-maximized;
             native-maximize-hovered: root.native-maximize-hovered;
             custom-titlebar: root.custom-titlebar;
-            show-search: false;
-            search-requested => {
+            show-search: root.active-page != "Onboarding"
+                && (root.active-page != "Settings" || root.quick-search-visible);
+            search-open: root.quick-search-visible;
+            search-query: root.quick-search-query;
+            search-open-requested => {
                 if (root.active-page != "Search") {
                     root.search-return-page = root.active-page;
-                    root.page-selected("Search");
                 }
+                root.quick-search-query = "";
+                root.quick-search-visible = true;
+                root.quick-search-activity();
+            }
+            search-query-changed(query) => {
+                root.quick-search-query = query;
+            }
+            search-activity => { root.quick-search-activity(); }
+            search-dismissed => {
+                root.quick-search-visible = false;
+                root.quick-search-query = "";
+                root.quick-search-dismissed();
+            }
+            search-submitted(query) => {
+                root.quick-search-visible = false;
+                root.quick-search-query = "";
+                root.quick-search-dismissed();
+                root.search-query = query;
+                root.search-requested(query);
+                root.search-committed(query);
+                root.page-selected("Search");
             }
             minimize-requested => { root.minimize-requested(); }
             maximize-requested => { root.maximize-requested(); }
@@ -778,6 +990,10 @@ export component MainWindow inherits Window {
         }
 
         if (root.active-page == "Onboarding"): OnboardingPage {
+            x: 76px;
+            y: 60px;
+            width: root.width - 76px;
+            height: root.height - 60px;
             step: root.onboarding-step;
             countries: root.onboarding-countries;
             languages: root.onboarding-languages;
@@ -833,11 +1049,19 @@ export component MainWindow inherits Window {
             results: root.search-results;
             popular-titles: root.popular-titles;
             recently-viewed: root.recently-viewed;
+            recent-searches: root.recent-searches;
             loading: root.search-loading;
             popular-loading: root.popular-loading;
             skeleton-phase: root.skeleton-phase;
             active-filter: root.search-filter;
             search-requested(query) => { root.search-requested(query); }
+            search-committed(query) => { root.search-committed(query); }
+            recent-search-selected(query) => {
+                root.search-query = query;
+                root.search-requested(query);
+                root.search-committed(query);
+            }
+            clear-search-history-requested => { root.clear-search-history-requested(); }
             filter-selected(filter) => { root.search-filter-selected(filter); }
             clear-recent-requested => { root.clear-recent-searches(); }
             close-requested => { root.page-selected(root.search-return-page); }

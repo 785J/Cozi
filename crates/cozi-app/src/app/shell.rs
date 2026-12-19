@@ -12,15 +12,15 @@ use cozi_core::{
 use cozi_engine::{Engine, EngineHandle};
 use cozi_ui::bitmap_to_slint_image_sized;
 use slint::winit_030::WinitWindowAccessor;
-use slint::{Image, ModelRc, Timer, TimerMode, VecModel};
+use slint::{Image, Model, ModelRc, Timer, TimerMode, VecModel};
 
 use super::pages;
+use super::preferences::{AppPreferences, ImageQuality, PreferencesStore, ThemePreference};
 use super::state::HomeState;
 
 slint::include_modules!();
 
-const RENDER_IMAGE_CACHE_CAP_BYTES: usize = 96 * 1024 * 1024;
-const ENGINE_BITMAP_CACHE_CAP_BYTES: u64 = 16 * 1024 * 1024;
+const RENDER_IMAGE_CACHE_CAP_BYTES: usize = 48 * 1024 * 1024;
 const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(75);
 const HERO_INTERVAL: Duration = Duration::from_secs(8);
 const HERO_RETRY_INTERVAL: Duration = Duration::from_secs(1);
@@ -54,15 +54,28 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     })?;
     ui.set_custom_titlebar(cfg!(target_os = "windows"));
+    let preferences_store = PreferencesStore::resolve()?;
+    let preferences = match preferences_store.load() {
+        Ok(preferences) => preferences,
+        Err(error) => {
+            tracing::warn!(%error, "could not load saved preferences; using defaults");
+            AppPreferences::default()
+        }
+    };
     let mut engine_config = EngineConfig::default();
-    engine_config.bitmap_ram_cap_bytes = ENGINE_BITMAP_CACHE_CAP_BYTES;
+    engine_config.worker_threads = usize::from(preferences.worker_threads);
+    engine_config.bitmap_ram_cap_bytes = u64::from(preferences.bitmap_ram_cap_mib) * 1024 * 1024;
     let engine = Engine::spawn(engine_config)?;
     let handle = engine.handle();
     let controller = Rc::new(std::cell::RefCell::new(AppState::new(
         engine,
         handle.clone(),
+        preferences,
+        preferences_store,
     )));
     controller.borrow_mut().request_onboarding_profile();
+    controller.borrow_mut().request_recent_searches();
+    controller.borrow_mut().request_diagnostics();
     controller.borrow_mut().sync(&ui);
 
     connect_callbacks(&ui, &controller);
@@ -192,6 +205,48 @@ fn connect_callbacks(ui: &MainWindow, controller: &Rc<std::cell::RefCell<AppStat
         controller.sync(&ui);
     });
 
+    let controller_for_search_commit = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_search_committed(move |query| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_search_commit.borrow_mut();
+        controller.record_recent_search(&query);
+        controller.sync(&ui);
+    });
+
+    let quick_search_timer = Rc::new(Timer::default());
+    let idle_timer = Rc::clone(&quick_search_timer);
+    let idle_controller = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_quick_search_activity(move || {
+        idle_timer.stop();
+        let weak = weak.clone();
+        let controller = Rc::clone(&idle_controller);
+        idle_timer.start(TimerMode::SingleShot, Duration::from_secs(4), move || {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            if !ui.get_quick_search_visible() {
+                return;
+            }
+            let query = ui.get_quick_search_query().to_string();
+            ui.set_quick_search_visible(false);
+            ui.set_quick_search_query(String::new().into());
+            if query.trim().chars().count() >= 2 {
+                let mut controller = controller.borrow_mut();
+                controller.active_page = "Search".into();
+                controller.record_recent_search(&query);
+                controller.request_search(query);
+                controller.sync(&ui);
+            }
+        });
+    });
+
+    let dismiss_timer = Rc::clone(&quick_search_timer);
+    ui.on_quick_search_dismissed(move || dismiss_timer.stop());
+
     let controller_for_search_filter = Rc::clone(controller);
     let weak = ui.as_weak();
     ui.on_search_filter_selected(move |filter| {
@@ -214,6 +269,17 @@ fn connect_callbacks(ui: &MainWindow, controller: &Rc<std::cell::RefCell<AppStat
         controller.sync(&ui);
     });
 
+    let controller_for_clear_history = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_clear_search_history_requested(move || {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_clear_history.borrow_mut();
+        controller.clear_search_history();
+        controller.sync(&ui);
+    });
+
     let controller_for_refresh = Rc::clone(controller);
     let weak = ui.as_weak();
     ui.on_refresh_requested(move || {
@@ -222,6 +288,26 @@ fn connect_callbacks(ui: &MainWindow, controller: &Rc<std::cell::RefCell<AppStat
         };
         let mut controller = controller_for_refresh.borrow_mut();
         controller.refresh_home();
+        controller.sync(&ui);
+    });
+
+    let controller_for_refresh_all = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_refresh_all_requested(move || {
+        let confirmed = rfd::MessageDialog::new()
+            .set_title("Refresh all downloaded data?")
+            .set_description("Cozi will clear downloaded catalogs and artwork, then reload the home catalog. Your profile and library will remain untouched.")
+            .set_buttons(rfd::MessageButtons::YesNo)
+            .show();
+        if !matches!(confirmed, rfd::MessageDialogResult::Yes) {
+            return;
+        }
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_refresh_all.borrow_mut();
+        controller.clear_cache();
+        controller.toast_message = Some("Refreshing downloaded data…".into());
         controller.sync(&ui);
     });
 
@@ -267,6 +353,194 @@ fn connect_callbacks(ui: &MainWindow, controller: &Rc<std::cell::RefCell<AppStat
         }
     });
 
+    let controller_for_tmdb_key = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_tmdb_api_key_save_requested(move |key| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_tmdb_key.borrow_mut();
+        controller.save_tmdb_api_key(key.to_string());
+        controller.sync(&ui);
+    });
+
+    let controller_for_service_secret = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_service_secret_save_requested(move |env_name, value| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_service_secret.borrow_mut();
+        controller.save_service_secret(env_name.to_string(), value.to_string());
+        controller.sync(&ui);
+    });
+
+    let controller_for_export = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_settings_export_requested(move || {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Cozi settings (JSON)", &["json"])
+            .set_file_name("cozi-settings.json")
+            .save_file()
+        else {
+            return;
+        };
+        let mut controller = controller_for_export.borrow_mut();
+        let result = controller
+            .preferences
+            .to_json()
+            .and_then(|json| std::fs::write(&path, json).map_err(|error| error.to_string()));
+        controller.toast_message = Some(if result.is_ok() {
+            format!("Settings exported to {}", path.display())
+        } else {
+            "Could not export settings JSON".into()
+        });
+        if let Err(error) = result {
+            tracing::warn!(%error, "could not export preferences");
+        }
+        controller.sync(&ui);
+    });
+
+    let controller_for_import = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_settings_import_requested(move || {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Cozi settings (JSON)", &["json"])
+            .pick_file()
+        else {
+            return;
+        };
+        let mut controller = controller_for_import.borrow_mut();
+        let result = std::fs::read_to_string(&path)
+            .map_err(|error| error.to_string())
+            .and_then(|json| AppPreferences::from_json(&json));
+        match result {
+            Ok(preferences) => {
+                controller.apply_preferences(preferences);
+                controller.toast_message =
+                    Some("Settings imported. Restart to apply performance limits.".into());
+            }
+            Err(error) => {
+                controller.toast_message = Some("Could not import settings JSON".into());
+                tracing::warn!(%error, "could not import preferences");
+            }
+        }
+        controller.sync(&ui);
+        drop(controller);
+        update_system_appearance_from_winit(&weak, &controller_for_import);
+    });
+
+    let controller_for_profile_export = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_profile_export_requested(move || {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Cozi profile (JSON)", &["json"])
+            .set_file_name("cozi-profile.json")
+            .save_file()
+        else {
+            return;
+        };
+        let mut controller = controller_for_profile_export.borrow_mut();
+        let result = serde_json::to_string_pretty(&controller.onboarding_profile)
+            .map_err(|error| error.to_string())
+            .and_then(|json| std::fs::write(&path, json).map_err(|error| error.to_string()));
+        controller.toast_message = Some(if result.is_ok() {
+            "Discovery profile exported".into()
+        } else {
+            "Could not export discovery profile".into()
+        });
+        if let Err(error) = result {
+            tracing::warn!(%error, "could not export discovery profile");
+        }
+        controller.sync(&ui);
+    });
+
+    let controller_for_profile_import = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_profile_import_requested(move || {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Cozi profile (JSON)", &["json"])
+            .pick_file()
+        else {
+            return;
+        };
+        let mut controller = controller_for_profile_import.borrow_mut();
+        let result = std::fs::read_to_string(&path)
+            .map_err(|error| error.to_string())
+            .and_then(|json| {
+                serde_json::from_str::<OnboardingProfile>(&json).map_err(|error| error.to_string())
+            });
+        match result {
+            Ok(mut profile) => {
+                profile.country = profile.country.trim().to_ascii_uppercase();
+                profile
+                    .languages
+                    .retain(|language| !language.trim().is_empty());
+                if profile.languages.is_empty() {
+                    profile.languages.push("en".into());
+                }
+                controller.onboarding_profile = profile;
+                controller.save_onboarding_profile();
+                controller.toast_message = Some("Discovery profile imported".into());
+            }
+            Err(error) => {
+                controller.toast_message = Some("Could not import discovery profile".into());
+                tracing::warn!(%error, "could not import discovery profile");
+            }
+        }
+        controller.sync(&ui);
+    });
+
+    let controller_for_clear_cache = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_clear_cache_requested(move || {
+        let confirmed = rfd::MessageDialog::new()
+            .set_title("Clear cached catalogs and images?")
+            .set_description("Cozi will remove downloaded catalogs, metadata, and cached images. They can be fetched again later.")
+            .set_buttons(rfd::MessageButtons::YesNo)
+            .show();
+        if !matches!(confirmed, rfd::MessageDialogResult::Yes) {
+            return;
+        }
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_clear_cache.borrow_mut();
+        controller.clear_cache();
+        controller.sync(&ui);
+    });
+
+    let controller_for_delete_data = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_delete_user_data_requested(move || {
+        let confirmed = rfd::MessageDialog::new()
+            .set_title("Delete personal data?")
+            .set_description("This permanently removes your discovery profile, library entries, watch progress, and personal overrides. Cached catalogs are kept.")
+            .set_buttons(rfd::MessageButtons::YesNo)
+            .show();
+        if !matches!(confirmed, rfd::MessageDialogResult::Yes) {
+            return;
+        }
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_delete_data.borrow_mut();
+        controller.delete_user_data();
+        controller.sync(&ui);
+    });
+
     let controller_for_card_layout = Rc::clone(controller);
     let weak = ui.as_weak();
     ui.on_card_layout_changed(move |landscape| {
@@ -275,6 +549,8 @@ fn connect_callbacks(ui: &MainWindow, controller: &Rc<std::cell::RefCell<AppStat
         };
         let mut controller = controller_for_card_layout.borrow_mut();
         controller.landscape_cards = landscape;
+        controller.preferences.landscape_cards = landscape;
+        controller.persist_preferences();
         controller.sync(&ui);
     });
 
@@ -283,6 +559,12 @@ fn connect_callbacks(ui: &MainWindow, controller: &Rc<std::cell::RefCell<AppStat
         let mut controller = controller_for_theme.borrow_mut();
         controller.follows_system = false;
         controller.system_dark = dark;
+        controller.preferences.theme = if dark {
+            ThemePreference::Dark
+        } else {
+            ThemePreference::Light
+        };
+        controller.persist_preferences();
     });
 
     let controller_for_system = Rc::clone(controller);
@@ -291,9 +573,70 @@ fn connect_callbacks(ui: &MainWindow, controller: &Rc<std::cell::RefCell<AppStat
         if let Some(ui) = weak.upgrade() {
             let mut controller = controller_for_system.borrow_mut();
             controller.follows_system = true;
+            controller.preferences.theme = ThemePreference::System;
+            controller.persist_preferences();
             controller.sync(&ui);
         }
         update_system_appearance_from_winit(&weak, &controller_for_system);
+    });
+
+    let controller_for_quality = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_image_quality_changed(move |high_quality| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_quality.borrow_mut();
+        controller.preferences.image_quality = if high_quality {
+            ImageQuality::High
+        } else {
+            ImageQuality::Standard
+        };
+        controller.persist_preferences();
+        controller.sync(&ui);
+    });
+
+    let controller_for_shortcut = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_search_shortcut_enabled_changed(move |enabled| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_shortcut.borrow_mut();
+        controller.preferences.search_shortcut_enabled = enabled;
+        controller.persist_preferences();
+        controller.sync(&ui);
+    });
+
+    let controller_for_performance = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_performance_settings_changed(move |workers, ram_mib| {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_performance.borrow_mut();
+        controller.preferences.worker_threads = workers.clamp(1, 8) as u8;
+        controller.preferences.bitmap_ram_cap_mib = ram_mib.clamp(8, 512) as u16;
+        controller.persist_preferences();
+        controller.toast_message = Some("Performance settings apply after restarting Cozi".into());
+        controller.sync(&ui);
+    });
+
+    let controller_for_reset = Rc::clone(controller);
+    let weak = ui.as_weak();
+    ui.on_reset_settings_requested(move || {
+        let Some(ui) = weak.upgrade() else {
+            return;
+        };
+        let mut controller = controller_for_reset.borrow_mut();
+        controller.preferences = AppPreferences::default();
+        controller.follows_system = true;
+        controller.landscape_cards = false;
+        controller.persist_preferences();
+        controller.toast_message = Some("Settings reset to defaults".into());
+        controller.sync(&ui);
+        drop(controller);
+        update_system_appearance_from_winit(&weak, &controller_for_reset);
     });
 
     let weak = ui.as_weak();
@@ -899,6 +1242,7 @@ struct AppState {
     home_request: Option<RequestId>,
     watch_providers: Vec<WatchProviderSummary>,
     watch_providers_request: Option<RequestId>,
+    watch_provider_model: Option<Rc<VecModel<WatchProviderModel>>>,
     selected_watch_provider: Option<WatchProviderSummary>,
     provider_catalog_request: Option<RequestId>,
     provider_shelves: Vec<Shelf>,
@@ -915,6 +1259,14 @@ struct AppState {
     onboarding_loading: bool,
     onboarding_error: Option<String>,
     onboarding_search_query: String,
+    tmdb_api_key_request: Option<RequestId>,
+    service_secret_requests: HashMap<RequestId, String>,
+    diagnostics_request: Option<RequestId>,
+    cache_clear_request: Option<RequestId>,
+    user_data_delete_request: Option<RequestId>,
+    cache_stats: String,
+    configured_secrets: HashSet<String>,
+    toast_message: Option<String>,
     active_page: String,
     images: ImageCache,
     requested_images: HashSet<ImageKey>,
@@ -944,9 +1296,14 @@ struct AppState {
     search_loading: bool,
     search_filter: String,
     recently_viewed: Vec<TitleSummary>,
+    recent_searches: Vec<String>,
+    recent_searches_request: Option<RequestId>,
+    recent_search_updates: HashSet<RequestId>,
     follows_system: bool,
     system_dark: bool,
     landscape_cards: bool,
+    preferences: AppPreferences,
+    preferences_store: PreferencesStore,
     hero_retries: u8,
     next_hero_at: Instant,
     engine: Option<Engine>,
@@ -954,12 +1311,142 @@ struct AppState {
 }
 
 impl AppState {
-    fn new(engine: Engine, handle: EngineHandle) -> Self {
+    fn request_recent_searches(&mut self) {
+        let request_id = self.next_request_id();
+        self.recent_searches_request = Some(request_id);
+        if let Err(error) = self.handle.send(Command::LoadRecentSearches { request_id }) {
+            self.recent_searches_request = None;
+            tracing::warn!(%error, "could not load recent search history");
+        }
+    }
+
+    fn record_recent_search(&mut self, query: &str) {
+        self.recent_searches_request = None;
+        let query = query.trim();
+        if query.chars().count() < 2 {
+            return;
+        }
+        let request_id = self.next_request_id();
+        self.recent_search_updates.insert(request_id);
+        self.recent_searches
+            .retain(|recent| !recent.eq_ignore_ascii_case(query));
+        self.recent_searches
+            .insert(0, query.chars().take(160).collect());
+        self.recent_searches.truncate(12);
+        if let Err(error) = self.handle.send(Command::RecordRecentSearch {
+            request_id,
+            query: query.to_string(),
+        }) {
+            self.recent_search_updates.remove(&request_id);
+            tracing::warn!(%error, "could not save recent search");
+        }
+    }
+
+    fn clear_search_history(&mut self) {
+        let request_id = self.next_request_id();
+        self.recent_search_updates.insert(request_id);
+        self.recent_searches.clear();
+        if let Err(error) = self
+            .handle
+            .send(Command::ClearRecentSearches { request_id })
+        {
+            self.recent_search_updates.remove(&request_id);
+            tracing::warn!(%error, "could not clear search history");
+        }
+    }
+
+    fn request_diagnostics(&mut self) {
+        let request_id = self.next_request_id();
+        self.diagnostics_request = Some(request_id);
+        if let Err(error) = self.handle.send(Command::Diagnostics { request_id }) {
+            self.diagnostics_request = None;
+            tracing::warn!(%error, "could not request cache diagnostics");
+        }
+    }
+
+    fn save_service_secret(&mut self, env_name: String, value: String) {
+        const ALLOWED_SECRET_NAMES: &[&str] = &[
+            "TMDB_API_KEY",
+            "TMDB_API_KEY_BACKUP",
+            "TRAKT_CLIENT_ID",
+            "MDBLIST_API_KEY",
+            "TVDB_API_KEY",
+            "FANART_API_KEY",
+            "OMDB_API_KEY",
+            "ANILIST_CLIENT_ID",
+        ];
+        if !ALLOWED_SECRET_NAMES.contains(&env_name.as_str()) {
+            self.toast_message = Some("Unsupported provider credential".into());
+            return;
+        }
+        let request_id = self.next_request_id();
+        self.service_secret_requests
+            .insert(request_id, env_name.clone());
+        if let Err(error) = self.handle.send(Command::SetServiceSecret {
+            request_id,
+            env_name,
+            value,
+        }) {
+            self.service_secret_requests.remove(&request_id);
+            self.toast_message = Some("Could not save provider credential".into());
+            tracing::warn!(%error, "could not send provider credential to engine");
+        }
+    }
+
+    fn clear_cache(&mut self) {
+        let request_id = self.next_request_id();
+        self.cache_clear_request = Some(request_id);
+        if let Err(error) = self.handle.send(Command::ClearCache { request_id }) {
+            self.cache_clear_request = None;
+            self.toast_message = Some("Could not clear cached data".into());
+            tracing::warn!(%error, "could not request cache clear");
+        }
+    }
+
+    fn delete_user_data(&mut self) {
+        let request_id = self.next_request_id();
+        self.user_data_delete_request = Some(request_id);
+        if let Err(error) = self.handle.send(Command::DeleteUserData { request_id }) {
+            self.user_data_delete_request = None;
+            self.toast_message = Some("Could not delete personal data".into());
+            tracing::warn!(%error, "could not request user data deletion");
+        }
+    }
+
+    fn apply_preferences(&mut self, mut preferences: AppPreferences) {
+        preferences.validate();
+        self.follows_system = preferences.theme == ThemePreference::System;
+        if preferences.theme != ThemePreference::System {
+            self.system_dark = preferences.theme == ThemePreference::Dark;
+        }
+        self.landscape_cards = preferences.landscape_cards;
+        self.preferences = preferences;
+        self.persist_preferences();
+    }
+
+    fn persist_preferences(&mut self) {
+        self.preferences.validate();
+        if let Err(error) = self.preferences_store.save(&self.preferences) {
+            tracing::warn!(%error, "could not persist app preferences");
+            self.toast_message = Some("Could not save settings".into());
+        }
+    }
+
+    fn new(
+        engine: Engine,
+        handle: EngineHandle,
+        preferences: AppPreferences,
+        preferences_store: PreferencesStore,
+    ) -> Self {
+        let follows_system = preferences.theme == ThemePreference::System;
+        let system_dark = preferences.theme != ThemePreference::Light;
+        let landscape_cards = preferences.landscape_cards;
         Self {
             home: HomeState::default(),
             home_request: None,
             watch_providers: Vec::new(),
             watch_providers_request: None,
+            watch_provider_model: None,
             selected_watch_provider: None,
             provider_catalog_request: None,
             provider_shelves: Vec::new(),
@@ -980,6 +1467,14 @@ impl AppState {
             onboarding_loading: false,
             onboarding_error: None,
             onboarding_search_query: String::new(),
+            tmdb_api_key_request: None,
+            service_secret_requests: HashMap::new(),
+            diagnostics_request: None,
+            cache_clear_request: None,
+            user_data_delete_request: None,
+            cache_stats: "Cache statistics are loading…".into(),
+            configured_secrets: HashSet::new(),
+            toast_message: None,
             active_page: "Onboarding".to_string(),
             images: ImageCache::default(),
             requested_images: HashSet::new(),
@@ -1009,9 +1504,14 @@ impl AppState {
             search_loading: false,
             search_filter: "All".to_string(),
             recently_viewed: Vec::new(),
-            follows_system: true,
-            system_dark: true,
-            landscape_cards: false,
+            recent_searches: Vec::new(),
+            recent_searches_request: None,
+            recent_search_updates: HashSet::new(),
+            follows_system,
+            system_dark,
+            landscape_cards,
+            preferences,
+            preferences_store,
             hero_retries: 0,
             next_hero_at: Instant::now() + HERO_INTERVAL,
             engine: Some(engine),
@@ -1026,6 +1526,24 @@ impl AppState {
             self.home_request = None;
         }
         if let Event::Error { request_id, error } = &event {
+            if self.tmdb_api_key_request == Some(*request_id) {
+                self.tmdb_api_key_request = None;
+                self.toast_message = Some("Could not save the TMDB access token".to_string());
+            }
+            if let Some(env_name) = self.service_secret_requests.remove(request_id) {
+                self.toast_message = Some(format!("Could not save {env_name}"));
+            }
+            if self.cache_clear_request == Some(*request_id) {
+                self.cache_clear_request = None;
+                self.toast_message = Some("Could not clear cached data".into());
+            }
+            if self.user_data_delete_request == Some(*request_id) {
+                self.user_data_delete_request = None;
+                self.toast_message = Some("Could not delete personal data".into());
+            }
+            if self.diagnostics_request == Some(*request_id) {
+                self.diagnostics_request = None;
+            }
             if self.home_request == Some(*request_id) {
                 self.home_request = None;
             }
@@ -1056,6 +1574,10 @@ impl AppState {
             if self.search_request == Some(*request_id) {
                 self.search_loading = false;
             }
+            if self.recent_searches_request == Some(*request_id) {
+                self.recent_searches_request = None;
+            }
+            self.recent_search_updates.remove(request_id);
             let message = format!("{error} — {}", error.user_action());
             if self.onboarding_profile_request == Some(*request_id) {
                 self.onboarding_profile_request = None;
@@ -1140,6 +1662,7 @@ impl AppState {
                 if self.watch_providers_request == Some(request_id) {
                     self.watch_providers_request = None;
                     self.watch_providers = providers.to_vec();
+                    self.watch_provider_model = None;
                     return true;
                 }
                 false
@@ -1207,6 +1730,132 @@ impl AppState {
                 }
                 false
             }
+            Event::TmdbApiKeySaved { request_id } => {
+                if self.tmdb_api_key_request == Some(request_id) {
+                    self.tmdb_api_key_request = None;
+                    self.toast_message = Some("TMDB access token saved".to_string());
+                    self.refresh_home();
+                    self.request_watch_providers();
+                    true
+                } else {
+                    false
+                }
+            }
+            Event::ServiceSecretSaved {
+                request_id,
+                env_name,
+            } => {
+                if self.service_secret_requests.remove(&request_id).is_some() {
+                    self.configured_secrets.insert(env_name.clone());
+                    self.toast_message = Some(format!("Saved {env_name}"));
+                    if env_name == "TMDB_API_KEY" {
+                        self.refresh_home();
+                        self.request_watch_providers();
+                    }
+                    self.request_diagnostics();
+                    true
+                } else {
+                    false
+                }
+            }
+            Event::CacheCleared { request_id } => {
+                if self.cache_clear_request == Some(request_id) {
+                    self.cache_clear_request = None;
+                    self.images.clear();
+                    self.requested_images.clear();
+                    self.home = HomeState::default();
+                    self.provider_shelves.clear();
+                    self.watch_providers.clear();
+                    self.watch_provider_model = None;
+                    self.watch_providers_request = None;
+                    self.genre_catalogs.clear();
+                    self.genre_requests.clear();
+                    self.anime_genres = None;
+                    self.anime_genres_request = None;
+                    self.anime_shelves.clear();
+                    self.anime_filtered_shelves = None;
+                    self.request_diagnostics();
+                    self.refresh_home();
+                    self.request_watch_providers();
+                    if let Some(provider) = self.selected_watch_provider.clone() {
+                        self.provider_shelves.clear();
+                        let request_id = self.next_request_id();
+                        self.provider_catalog_request = Some(request_id);
+                        if let Err(error) = self.handle.send(Command::LoadProviderCatalog {
+                            request_id,
+                            provider_id: provider.id,
+                            provider_name: provider.name,
+                        }) {
+                            self.provider_catalog_request = None;
+                            tracing::warn!(%error, "could not refresh selected provider catalog");
+                        }
+                    }
+                    if self.active_page == "Anime" {
+                        self.request_anime_genres();
+                        self.request_anime_catalog(self.anime_genre_filter.clone());
+                    } else if let Some(kind) = self.kind_for_page() {
+                        self.request_genres(kind);
+                        if let Some(genre_id) =
+                            self.genre_filter
+                                .as_ref()
+                                .and_then(|(filter_kind, genre_id, _, _)| {
+                                    (*filter_kind == kind).then_some(*genre_id)
+                                })
+                        {
+                            let request_id = self.next_request_id();
+                            self.genre_filter = Some((kind, genre_id, request_id, None));
+                            if let Err(error) = self.handle.send(Command::Discover {
+                                request_id,
+                                kind,
+                                genre_id,
+                            }) {
+                                self.genre_filter = None;
+                                tracing::warn!(%error, "could not refresh selected genre catalog");
+                            }
+                        }
+                    } else if self.active_page == "Search" {
+                        let query = std::mem::take(&mut self.search_query);
+                        self.request_search(query);
+                    }
+                    self.cache_stats = "Cache cleared. It will refill as you browse.".into();
+                    self.toast_message = Some("Downloaded catalogs refreshed".into());
+                    true
+                } else {
+                    false
+                }
+            }
+            Event::UserDataDeleted { request_id } => {
+                if self.user_data_delete_request == Some(request_id) {
+                    self.user_data_delete_request = None;
+                    self.onboarding_profile = OnboardingProfile {
+                        country: detected_locale_country(),
+                        languages: vec![detected_locale_language()],
+                        ..OnboardingProfile::default()
+                    };
+                    self.recent_searches.clear();
+                    self.active_page = "Onboarding".into();
+                    self.toast_message = Some("Personal data deleted".into());
+                    self.request_diagnostics();
+                    true
+                } else {
+                    false
+                }
+            }
+            Event::Diagnostics { request_id, report } => {
+                if self.diagnostics_request == Some(request_id) {
+                    self.diagnostics_request = None;
+                    self.cache_stats = format!(
+                        "{} titles · {} images · {:.1} MiB cached image data · SQLite {}",
+                        report.cached_titles,
+                        report.cached_images,
+                        report.image_cache_bytes as f64 / (1024.0 * 1024.0),
+                        report.sqlite_version,
+                    );
+                    self.configured_secrets = report.configured_secrets.into_iter().collect();
+                    return true;
+                }
+                false
+            }
             Event::OnboardingPeopleLoaded { request_id, people } => {
                 if self.onboarding_prefetch_request == Some(request_id) {
                     self.onboarding_prefetch_request = None;
@@ -1256,8 +1905,11 @@ impl AppState {
             Event::ImageReady { key, bitmap } => {
                 self.requested_images.remove(&key);
                 let target_size = match key.kind {
+                    ImageKind::Poster if self.preferences.image_quality == ImageQuality::High => {
+                        Some((600, 900))
+                    }
                     ImageKind::Poster => Some((400, 600)),
-                    ImageKind::Backdrop if key.size_bucket == "original" => None,
+                    ImageKind::Backdrop if key.size_bucket == "original" => Some((1920, 1080)),
                     ImageKind::Backdrop => Some((1280, 720)),
                     ImageKind::Logo => Some((1000, 500)),
                     ImageKind::ProviderLogo => Some((300, 300)),
@@ -1269,6 +1921,17 @@ impl AppState {
                         let byte_size = (size.width as usize)
                             .saturating_mul(size.height as usize)
                             .saturating_mul(4);
+                        if key.kind == ImageKind::ProviderLogo
+                            && let Some(index) = self.watch_providers.iter().position(|provider| {
+                                provider.logo_path.as_deref() == Some(key.path.as_str())
+                            })
+                            && let Some(model) = self.watch_provider_model.as_ref()
+                            && let Some(mut provider_model) = model.row_data(index)
+                        {
+                            provider_model.has_logo = true;
+                            provider_model.logo = image.clone();
+                            model.set_row_data(index, provider_model);
+                        }
                         self.images.insert(key, image, byte_size);
                         true
                     }
@@ -1282,6 +1945,29 @@ impl AppState {
                 self.requested_images.remove(&key);
                 tracing::debug!(%error, ?key, "image request failed");
                 true
+            }
+            Event::RecentSearchesLoaded {
+                request_id,
+                searches,
+            } => {
+                if self.recent_searches_request == Some(request_id) {
+                    self.recent_searches_request = None;
+                    self.recent_searches = searches.to_vec();
+                    true
+                } else {
+                    false
+                }
+            }
+            Event::RecentSearchesChanged {
+                request_id,
+                searches,
+            } => {
+                if self.recent_search_updates.remove(&request_id) {
+                    self.recent_searches = searches.to_vec();
+                    true
+                } else {
+                    false
+                }
             }
             Event::SearchResults {
                 request_id,
@@ -1300,7 +1986,7 @@ impl AppState {
                 self.home.apply(event);
                 true
             }
-            Event::HostHealthChanged { .. } | Event::Diagnostics { .. } => false,
+            Event::HostHealthChanged { .. } => false,
         }
     }
 
@@ -1331,6 +2017,8 @@ impl AppState {
         let active_index = self.hero_index.checked_rem(slides.len()).unwrap_or(0);
         let preview_source: &[Shelf] = if self.active_page != "Home" {
             &[]
+        } else if self.selected_watch_provider.is_some() {
+            shelves.as_slice()
         } else if self
             .home
             .shelves
@@ -1366,26 +2054,30 @@ impl AppState {
             self.request_image(key);
         }
 
-        let provider_models = self
-            .watch_providers
-            .iter()
-            .map(|provider| {
-                let image_key = provider.logo_path.as_ref().map(|path| ImageKey {
-                    provider: cozi_core::ProviderId::Tmdb,
-                    path: path.clone(),
-                    kind: ImageKind::ProviderLogo,
-                    size_bucket: "w92".to_string(),
-                });
-                let logo = image_key.as_ref().and_then(|key| self.images.get(key));
-                WatchProviderModel {
-                    id: provider.id as i32,
-                    name: provider.name.clone().into(),
-                    has_logo: logo.is_some(),
-                    logo: logo.unwrap_or_default(),
-                }
-            })
-            .collect::<Vec<_>>();
-        ui.set_watch_providers(ModelRc::new(VecModel::from(provider_models)));
+        if self.watch_provider_model.is_none() {
+            let provider_models = self
+                .watch_providers
+                .iter()
+                .map(|provider| {
+                    let image_key = provider.logo_path.as_ref().map(|path| ImageKey {
+                        provider: cozi_core::ProviderId::Tmdb,
+                        path: path.clone(),
+                        kind: ImageKind::ProviderLogo,
+                        size_bucket: "w92".to_string(),
+                    });
+                    let logo = image_key.as_ref().and_then(|key| self.images.get(key));
+                    WatchProviderModel {
+                        id: provider.id as i32,
+                        name: provider.name.clone().into(),
+                        has_logo: logo.is_some(),
+                        logo: logo.unwrap_or_default(),
+                    }
+                })
+                .collect::<Vec<_>>();
+            let model = Rc::new(VecModel::from(provider_models));
+            ui.set_watch_providers(ModelRc::new(model.clone()));
+            self.watch_provider_model = Some(model);
+        }
         ui.set_selected_watch_provider(
             self.selected_watch_provider
                 .as_ref()
@@ -1395,7 +2087,7 @@ impl AppState {
 
         for shelf in &shelves {
             for item in shelf.items.iter().take(CATALOG_RAIL_ITEM_LIMIT) {
-                if let Some(key) = image_key(item, ImageKind::Poster, "w342") {
+                if let Some(key) = image_key(item, ImageKind::Poster, self.poster_size_bucket()) {
                     self.request_image(key);
                 }
                 if self.landscape_cards
@@ -1468,7 +2160,7 @@ impl AppState {
             .chain(popular_items.iter())
             .chain(recent_items.iter())
         {
-            if let Some(key) = image_key(item, ImageKind::Poster, "w342") {
+            if let Some(key) = image_key(item, ImageKind::Poster, self.poster_size_bucket()) {
                 self.request_image(key);
             }
         }
@@ -1494,6 +2186,13 @@ impl AppState {
             recent_items
                 .iter()
                 .map(|item| to_search_model(self, item))
+                .collect::<Vec<_>>(),
+        )));
+        ui.set_recent_searches(ModelRc::new(VecModel::from(
+            self.recent_searches
+                .iter()
+                .cloned()
+                .map(slint::SharedString::from)
                 .collect::<Vec<_>>(),
         )));
         ui.set_search_query(self.search_query.clone().into());
@@ -1658,69 +2357,117 @@ impl AppState {
             &self.onboarding_profile.favorite_genres,
         ))));
 
-        let suggested_person_models = self
-            .onboarding_people
-            .iter()
-            .map(|person| OnboardingPersonOption {
+        if self.active_page == "Onboarding" {
+            let person_image_keys = self
+                .onboarding_people
+                .iter()
+                .chain(self.onboarding_search_people.iter())
+                .take(36)
+                .filter_map(onboarding_person_image_key)
+                .collect::<Vec<_>>();
+            for key in person_image_keys {
+                self.request_image(key);
+            }
+            let title_image_keys = self
+                .onboarding_titles
+                .iter()
+                .take(24)
+                .filter_map(onboarding_title_image_key)
+                .collect::<Vec<_>>();
+            for key in title_image_keys {
+                self.request_image(key);
+            }
+        }
+
+        let selected_people = self.onboarding_profile.favorite_person_ids.clone();
+        let mut suggested_person_models = Vec::with_capacity(self.onboarding_people.len());
+        for person in self.onboarding_people.clone() {
+            let image_key = onboarding_person_image_key(&person);
+            let profile = image_key.as_ref().and_then(|key| self.images.get(key));
+            let has_profile = profile.is_some();
+            let profile_loading = !has_profile
+                && image_key
+                    .as_ref()
+                    .is_some_and(|key| self.requested_images.contains(key));
+            let initials = person
+                .name
+                .split_whitespace()
+                .filter_map(|part| part.chars().next())
+                .take(2)
+                .collect::<String>();
+            suggested_person_models.push(OnboardingPersonOption {
                 id: person.id.to_string().into(),
                 name: person.name.clone().into(),
                 department: person.department.clone().into(),
-                width: ((person.name.chars().count() as f32 * 8.0) + 30.0)
-                    .clamp(150.0, 250.0)
-                    .into(),
-                selected: self
-                    .onboarding_profile
-                    .favorite_person_ids
-                    .contains(&person.id),
-            })
-            .collect::<Vec<_>>();
-        let search_person_models = self
-            .onboarding_search_people
-            .iter()
-            .map(|person| OnboardingPersonOption {
+                initials: initials.into(),
+                profile: profile.unwrap_or_default(),
+                has_profile,
+                profile_loading,
+                selected: selected_people.contains(&person.id),
+            });
+        }
+
+        let mut search_person_models = Vec::with_capacity(self.onboarding_search_people.len());
+        for person in self.onboarding_search_people.clone() {
+            let image_key = onboarding_person_image_key(&person);
+            let profile = image_key.as_ref().and_then(|key| self.images.get(key));
+            let has_profile = profile.is_some();
+            let profile_loading = !has_profile
+                && image_key
+                    .as_ref()
+                    .is_some_and(|key| self.requested_images.contains(key));
+            let initials = person
+                .name
+                .split_whitespace()
+                .filter_map(|part| part.chars().next())
+                .take(2)
+                .collect::<String>();
+            search_person_models.push(OnboardingPersonOption {
                 id: person.id.to_string().into(),
                 name: person.name.clone().into(),
                 department: person.department.clone().into(),
-                width: ((person.name.chars().count() as f32 * 8.0) + 30.0)
-                    .clamp(150.0, 250.0)
-                    .into(),
-                selected: self
-                    .onboarding_profile
-                    .favorite_person_ids
-                    .contains(&person.id),
-            })
-            .collect::<Vec<_>>();
-        let title_models = self
-            .onboarding_titles
-            .iter()
-            .map(|title| {
-                let selected = self
-                    .onboarding_profile
-                    .seed_media_ids
-                    .iter()
-                    .any(|id| id.id == title.id && id.media_type == title.media_type);
-                let detail = [
-                    title.year.map(|year| year.to_string()),
-                    title.original_language.clone(),
-                    title.vote_average.map(|rating| format!("{rating:.1}")),
-                ]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join("  ·  ");
-                OnboardingTitleOption {
-                    id: title.id.to_string().into(),
-                    media_type: title.media_type.as_db_str().into(),
-                    title: title.title.clone().into(),
-                    width: ((title.title.chars().count() as f32 * 8.0) + 28.0)
-                        .clamp(210.0, 300.0)
-                        .into(),
-                    detail: detail.into(),
-                    selected,
-                    outside_preferences: title.outside_preferences,
-                }
-            })
-            .collect::<Vec<_>>();
+                initials: initials.into(),
+                profile: profile.unwrap_or_default(),
+                has_profile,
+                profile_loading,
+                selected: selected_people.contains(&person.id),
+            });
+        }
+
+        let selected_titles = self.onboarding_profile.seed_media_ids.clone();
+        let mut title_models = Vec::with_capacity(self.onboarding_titles.len().min(24));
+        for title in self.onboarding_titles.iter().take(24) {
+            let image_key = onboarding_title_image_key(title);
+            let poster = image_key.as_ref().and_then(|key| self.images.get(key));
+            let has_poster = poster.is_some();
+            let poster_loading = !has_poster
+                && image_key
+                    .as_ref()
+                    .is_some_and(|key| self.requested_images.contains(key));
+            let selected = selected_titles
+                .iter()
+                .any(|id| id.id == title.id && id.media_type == title.media_type);
+            let detail = [
+                title.year.map(|year| year.to_string()),
+                title.original_language.clone(),
+                title.vote_average.map(|rating| format!("{rating:.1}")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("  ·  ");
+            title_models.push(OnboardingTitleOption {
+                id: title.id.to_string().into(),
+                media_type: title.media_type.as_db_str().into(),
+                title: title.title.clone().into(),
+                detail: detail.into(),
+                poster: poster.unwrap_or_default(),
+                has_poster,
+                poster_loading,
+                selected,
+                outside_preferences: title.outside_preferences,
+            });
+        }
         ui.set_onboarding_people(ModelRc::new(VecModel::from(suggested_person_models)));
         ui.set_onboarding_search_people(ModelRc::new(VecModel::from(search_person_models)));
         ui.set_onboarding_titles(ModelRc::new(VecModel::from(title_models)));
@@ -1730,7 +2477,23 @@ impl AppState {
         ui.set_dark_mode(self.system_dark);
         ui.set_follows_system(self.follows_system);
         ui.set_landscape_cards(self.landscape_cards);
+        ui.set_image_quality_high(self.preferences.image_quality == ImageQuality::High);
+        ui.set_cache_stats(self.cache_stats.clone().into());
+        ui.set_tmdb_key_configured(self.configured_secrets.contains("TMDB_API_KEY"));
+        ui.set_tmdb_backup_configured(self.configured_secrets.contains("TMDB_API_KEY_BACKUP"));
+        ui.set_trakt_key_configured(self.configured_secrets.contains("TRAKT_CLIENT_ID"));
+        ui.set_mdblist_key_configured(self.configured_secrets.contains("MDBLIST_API_KEY"));
+        ui.set_tvdb_key_configured(self.configured_secrets.contains("TVDB_API_KEY"));
+        ui.set_fanart_key_configured(self.configured_secrets.contains("FANART_API_KEY"));
+        ui.set_omdb_key_configured(self.configured_secrets.contains("OMDB_API_KEY"));
+        ui.set_anilist_key_configured(self.configured_secrets.contains("ANILIST_CLIENT_ID"));
+        ui.set_worker_threads(self.preferences.worker_threads as i32);
+        ui.set_bitmap_ram_cap_mib(self.preferences.bitmap_ram_cap_mib as i32);
+        ui.set_search_shortcut_enabled(self.preferences.search_shortcut_enabled);
         ui.set_active_page(self.active_page.clone().into());
+        if let Some(message) = self.toast_message.take() {
+            ui.set_toast_message(message.into());
+        }
     }
 
     fn sync_page_properties(&self, ui: &MainWindow, has_featured: bool) {
@@ -1742,9 +2505,17 @@ impl AppState {
         ui.set_heading_top(if has_featured { 12.0_f32 } else { 72.0_f32 }.into());
     }
 
+    fn poster_size_bucket(&self) -> &'static str {
+        if self.preferences.image_quality == ImageQuality::High {
+            "w500"
+        } else {
+            "w342"
+        }
+    }
+
     fn media_model(&mut self, item: &TitleSummary, featured: bool) -> MediaSummary {
         let poster_key = (!featured)
-            .then(|| image_key(item, ImageKind::Poster, "w342"))
+            .then(|| image_key(item, ImageKind::Poster, self.poster_size_bucket()))
             .flatten();
         let poster = poster_key.as_ref().and_then(|key| self.images.get(key));
         let poster_loading = poster.is_none()
@@ -1859,6 +2630,7 @@ impl AppState {
 
     fn hero_slides(&self) -> Vec<TitleSummary> {
         match self.active_page.as_str() {
+            "Home" if self.selected_watch_provider.is_some() => Vec::new(),
             "Home" => {
                 let movies = self.home_hero_items("tmdb:movie:popular", MediaKind::Movie);
                 let series = self.home_hero_items("tmdb:tv:popular", MediaKind::Series);
@@ -1924,6 +2696,23 @@ impl AppState {
         }
 
         pages::shelves(&self.active_page, &self.home.shelves)
+    }
+
+    fn save_tmdb_api_key(&mut self, key: String) {
+        let key = key.trim().to_string();
+        if key.is_empty() {
+            self.toast_message = Some("Enter a TMDB access token first".to_string());
+            return;
+        }
+
+        let request_id = self.next_request_id();
+        self.tmdb_api_key_request = Some(request_id);
+        self.toast_message = Some("Saving TMDB access token...".to_string());
+        if let Err(error) = self.handle.send(Command::SetTmdbApiKey { request_id, key }) {
+            self.tmdb_api_key_request = None;
+            self.toast_message = Some("Could not save the TMDB access token".to_string());
+            tracing::warn!(%error, "could not send TMDB access token to engine");
+        }
     }
 
     fn request_onboarding_profile(&mut self) {
@@ -2194,6 +2983,15 @@ impl AppState {
     }
 
     fn select_watch_provider(&mut self, provider_id: u32) {
+        if provider_id == 0 {
+            if self.selected_watch_provider.take().is_some() {
+                self.provider_shelves.clear();
+                self.provider_catalog_request = None;
+                self.refresh_home();
+            }
+            return;
+        }
+
         let Some(provider) = self
             .watch_providers
             .iter()
@@ -2546,6 +3344,13 @@ struct ImageCache {
 }
 
 impl ImageCache {
+    fn clear(&mut self) {
+        self.images.clear();
+        self.sizes.clear();
+        self.order.clear();
+        self.bytes = 0;
+    }
+
     fn contains(&self, key: &ImageKey) -> bool {
         self.images.contains_key(key)
     }
@@ -2752,6 +3557,24 @@ fn detected_locale_parts() -> (String, String) {
         .unwrap_or("US")
         .to_ascii_uppercase();
     (language, country)
+}
+
+fn onboarding_person_image_key(person: &OnboardingPerson) -> Option<ImageKey> {
+    Some(ImageKey {
+        provider: cozi_core::ProviderId::Tmdb,
+        path: person.profile_path.clone()?,
+        kind: ImageKind::Profile,
+        size_bucket: "w185".into(),
+    })
+}
+
+fn onboarding_title_image_key(title: &OnboardingTitle) -> Option<ImageKey> {
+    Some(ImageKey {
+        provider: cozi_core::ProviderId::Tmdb,
+        path: title.poster_path.clone()?,
+        kind: ImageKind::Poster,
+        size_bucket: "w342".into(),
+    })
 }
 
 fn image_key(item: &TitleSummary, kind: ImageKind, size_bucket: &str) -> Option<ImageKey> {
