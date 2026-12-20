@@ -30,8 +30,18 @@ const HOME_PREVIEW_ITEM_LIMIT: usize = 24;
 const CATALOG_RAIL_ITEM_LIMIT: usize = 20;
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let renderer_name = std::env::var("SLINT_BACKEND")
+        .ok()
+        .and_then(|backend| {
+            backend
+                .to_ascii_lowercase()
+                .strip_prefix("winit-")
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| "femtovg".to_string());
     slint::BackendSelector::new()
         .backend_name("winit".into())
+        .renderer_name(renderer_name.clone())
         .with_winit_window_attributes_hook(|attributes| {
             attributes
                 .with_inner_size(slint::winit_030::winit::dpi::LogicalSize::new(
@@ -43,16 +53,17 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         .select()?;
 
     let ui = MainWindow::new()?;
-    ui.window().set_rendering_notifier(|state, graphics_api| {
-        if matches!(state, slint::RenderingState::RenderingSetup) {
-            tracing::info!(
-                backend = "winit",
-                renderer = "FemtoVG",
-                graphics_api = ?graphics_api,
-                "Slint renderer initialized"
-            );
-        }
-    })?;
+    ui.window()
+        .set_rendering_notifier(move |state, graphics_api| {
+            if matches!(state, slint::RenderingState::RenderingSetup) {
+                tracing::info!(
+                    backend = "winit",
+                    renderer = %renderer_name,
+                    graphics_api = ?graphics_api,
+                    "Slint renderer initialized"
+                );
+            }
+        })?;
     ui.set_custom_titlebar(cfg!(target_os = "windows"));
     let preferences_store = PreferencesStore::resolve()?;
     let preferences = match preferences_store.load() {
@@ -2038,6 +2049,15 @@ impl AppState {
             .cloned()
             .collect::<Vec<_>>();
 
+        if let Some(item) = slides.get(active_index) {
+            if let Some(key) = image_key(item, ImageKind::Backdrop, "w780") {
+                self.request_image(key);
+            }
+            if let Some(key) = image_key(item, ImageKind::Backdrop, "original") {
+                self.request_image(key);
+            }
+        }
+
         let provider_image_keys = self
             .watch_providers
             .iter()
@@ -2238,7 +2258,11 @@ impl AppState {
         if let Some(item) = featured {
             ui.set_featured_item(self.media_model(item, true));
             let backdrop = image_key(item, ImageKind::Backdrop, "original")
-                .and_then(|key| self.images.get(&key));
+                .and_then(|key| self.images.get(&key))
+                .or_else(|| {
+                    image_key(item, ImageKind::Backdrop, "w780")
+                        .and_then(|key| self.images.get(&key))
+                });
             ui.set_has_hero_backdrop(backdrop.is_some());
             ui.set_hero_backdrop(backdrop.unwrap_or_default());
             let logo = self
@@ -2530,7 +2554,14 @@ impl AppState {
         } else {
             None
         };
-        let backdrop = backdrop_key.as_ref().and_then(|key| self.images.get(key));
+        let preview_backdrop = featured
+            .then(|| image_key(item, ImageKind::Backdrop, "w780"))
+            .flatten()
+            .and_then(|key| self.images.get(&key));
+        let backdrop = backdrop_key
+            .as_ref()
+            .and_then(|key| self.images.get(key))
+            .or(preview_backdrop);
         let backdrop_loading = backdrop.is_none()
             && backdrop_key
                 .as_ref()
