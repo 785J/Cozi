@@ -10,15 +10,13 @@ use cozi_core::{
     WatchProviderSummary,
 };
 use cozi_engine::{Engine, EngineHandle};
-use cozi_ui::bitmap_to_slint_image_sized;
+use cozi_ui::*;
 use slint::winit_030::WinitWindowAccessor;
 use slint::{Image, Model, ModelRc, Timer, TimerMode, VecModel};
 
 use super::pages;
 use super::preferences::{AppPreferences, ImageQuality, PreferencesStore, ThemePreference};
 use super::state::HomeState;
-
-slint::include_modules!();
 
 const RENDER_IMAGE_CACHE_CAP_BYTES: usize = 48 * 1024 * 1024;
 const EVENT_POLL_INTERVAL: Duration = Duration::from_millis(75);

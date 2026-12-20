@@ -1,4 +1,4 @@
-import { Theme } from "../../../cozi-theme/ui/theme.slint";
+import { Theme } from "../theme.slint";
 
 export component EmptyState inherits Rectangle {
     in property <string> title;
@@ -61,7 +61,7 @@ export component EmptyState inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 width: 18px;
                 height: 18px;
-                source: @image-url("../../../cozi-ui/assets/icons/search.svg");
+                source: @image-url("../../assets/icons/search.svg");
                 colorize: Theme.textSecondary;
             }
 

@@ -8,3 +8,6 @@ license = "GPL-3.0-only"
 image.workspace = true
 cozi-core.workspace = true
 slint.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true

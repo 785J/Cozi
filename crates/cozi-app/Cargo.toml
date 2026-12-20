@@ -33,8 +33,6 @@ windows-sys = { version = "0.61.2", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-[build-dependencies]
-slint-build.workspace = true
 
 [package.metadata.deb]
 name = "cozi"

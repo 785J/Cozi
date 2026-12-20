@@ -1,17 +1,17 @@
-import { Theme } from "../../cozi-theme/ui/theme.slint";
-import { ContinueSummary, MediaSummary, ShelfModel, WatchProviderModel } from "../../cozi-ui/ui/models.slint";
-import { Sidebar } from "../../cozi-ui/ui/components/sidebar.slint";
-import { TopBar } from "../../cozi-ui/ui/components/top_bar.slint";
-import { HeroBanner } from "../../cozi-ui/ui/components/hero_banner.slint";
-import { MediaRail } from "../../cozi-ui/ui/components/media_rail.slint";
-import { ContinueCard } from "../../cozi-ui/ui/components/continue_card.slint";
+import { Theme } from "theme.slint";
+import { ContinueSummary, MediaSummary, ShelfModel, WatchProviderModel } from "models.slint";
+import { Sidebar } from "components/sidebar.slint";
+import { TopBar } from "components/top_bar.slint";
+import { HeroBanner } from "components/hero_banner.slint";
+import { MediaRail } from "components/media_rail.slint";
+import { ContinueCard } from "components/continue_card.slint";
 
-import { SearchPage } from "./pages/search_page.slint";
-import { EmptyState } from "./pages/empty_state.slint";
-import { SettingsPage } from "./pages/settings_page.slint";
-import { OnboardingPage, OnboardingChoice, OnboardingPersonOption, OnboardingTitleOption } from "../../cozi-ui/ui/pages/onboarding_page.slint";
-import { SkeletonBlock } from "../../cozi-ui/ui/components/skeleton_block.slint";
-import { SkeletonMediaCard } from "../../cozi-ui/ui/components/skeleton_media_card.slint";
+import { SearchPage } from "pages/search_page.slint";
+import { EmptyState } from "pages/empty_state.slint";
+import { SettingsPage } from "pages/settings_page.slint";
+import { OnboardingPage, OnboardingChoice, OnboardingPersonOption, OnboardingTitleOption } from "pages/onboarding_page.slint";
+import { SkeletonBlock } from "components/skeleton_block.slint";
+import { SkeletonMediaCard } from "components/skeleton_media_card.slint";
 
 export struct GenreOption {
     id: string,
@@ -475,7 +475,7 @@ export component MainWindow inherits Window {
             Menu {
                 MenuItem {
                     title: "Search";
-                    icon: @image-url("../../cozi-ui/assets/icons/search.svg");
+                    icon: @image-url("../assets/icons/search.svg");
                     activated => {
                         if (root.active-page != "Search") {
                             root.search-return-page = root.active-page;
@@ -488,45 +488,45 @@ export component MainWindow inherits Window {
                 MenuSeparator {}
                 MenuItem {
                     title: "Refresh home";
-                    icon: @image-url("../../cozi-ui/assets/icons/home.svg");
+                    icon: @image-url("../assets/icons/home.svg");
                     activated => { root.refresh-requested(); }
                 }
                 MenuItem {
                     title: "Refresh all data";
-                    icon: @image-url("../../cozi-ui/assets/icons/sparkles.svg");
+                    icon: @image-url("../assets/icons/sparkles.svg");
                     activated => { root.refresh-all-requested(); }
                 }
                 MenuSeparator {}
                 MenuItem {
                     title: "Home";
-                    icon: @image-url("../../cozi-ui/assets/icons/home.svg");
+                    icon: @image-url("../assets/icons/home.svg");
                     activated => { root.page-selected("Home"); }
                 }
                 MenuItem {
                     title: "Movies";
-                    icon: @image-url("../../cozi-ui/assets/icons/clapperboard.svg");
+                    icon: @image-url("../assets/icons/clapperboard.svg");
                     activated => { root.page-selected("Movies"); }
                 }
                 MenuItem {
                     title: "Series";
-                    icon: @image-url("../../cozi-ui/assets/icons/tv.svg");
+                    icon: @image-url("../assets/icons/tv.svg");
                     activated => { root.page-selected("TV"); }
                 }
                 MenuItem {
                     title: "Anime";
-                    icon: @image-url("../../cozi-ui/assets/icons/anime.svg");
+                    icon: @image-url("../assets/icons/anime.svg");
                     activated => { root.page-selected("Anime"); }
                 }
                 MenuSeparator {}
                 MenuItem {
                     title: "Settings";
-                    icon: @image-url("../../cozi-ui/assets/icons/settings.svg");
+                    icon: @image-url("../assets/icons/settings.svg");
                     activated => { root.page-selected("Settings"); }
                 }
                 MenuSeparator {}
                 MenuItem {
                     title: "Clear search history";
-                    icon: @image-url("../../cozi-ui/assets/icons/search.svg");
+                    icon: @image-url("../assets/icons/search.svg");
                     activated => { root.clear-search-history-requested(); }
                 }
             }
@@ -1092,7 +1092,7 @@ export component MainWindow inherits Window {
                 y: 17px;
                 width: 18px;
                 height: 18px;
-                source: @image-url("../../cozi-ui/assets/icons/info.svg");
+                source: @image-url("../assets/icons/info.svg");
                 colorize: Theme.luminous;
             }
             Text {

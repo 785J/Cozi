@@ -1,4 +1,4 @@
-import { Theme } from "../../../cozi-theme/ui/theme.slint";
+import { Theme } from "../theme.slint";
 
 component SettingsNavItem inherits Rectangle {
     in property <string> label;
@@ -19,7 +19,7 @@ component SettingsNavItem inherits Rectangle {
         y: 8px;
         width: 16px;
         height: 16px;
-        source: @image-url("../../../cozi-ui/assets/icons/themes.svg");
+        source: @image-url("../../assets/icons/themes.svg");
         colorize: root.selected ? (Theme.dark ? #25a9e0ff : Theme.luminous) : Theme.textSecondary;
     }
     if (root.icon == "catalog"): Image {
@@ -27,7 +27,7 @@ component SettingsNavItem inherits Rectangle {
         y: 8px;
         width: 16px;
         height: 16px;
-        source: @image-url("../../../cozi-ui/assets/icons/appearance.svg");
+        source: @image-url("../../assets/icons/appearance.svg");
         colorize: root.selected ? (Theme.dark ? #25a9e0ff : Theme.luminous) : Theme.textSecondary;
     }
     if (root.icon == "services"): Image {
@@ -35,7 +35,7 @@ component SettingsNavItem inherits Rectangle {
         y: 8px;
         width: 16px;
         height: 16px;
-        source: @image-url("../../../cozi-ui/assets/icons/connections.svg");
+        source: @image-url("../../assets/icons/connections.svg");
         colorize: root.selected ? (Theme.dark ? #25a9e0ff : Theme.luminous) : Theme.textSecondary;
     }
     if (root.icon == "profile"): Image {
@@ -43,7 +43,7 @@ component SettingsNavItem inherits Rectangle {
         y: 8px;
         width: 16px;
         height: 16px;
-        source: @image-url("../../../cozi-ui/assets/icons/account.svg");
+        source: @image-url("../../assets/icons/account.svg");
         colorize: root.selected ? (Theme.dark ? #25a9e0ff : Theme.luminous) : Theme.textSecondary;
     }
     if (root.icon == "data"): Image {
@@ -51,7 +51,7 @@ component SettingsNavItem inherits Rectangle {
         y: 8px;
         width: 16px;
         height: 16px;
-        source: @image-url("../../../cozi-ui/assets/icons/downloads.svg");
+        source: @image-url("../../assets/icons/downloads.svg");
         colorize: root.selected ? (Theme.dark ? #25a9e0ff : Theme.luminous) : Theme.textSecondary;
     }
     if (root.icon == "about"): Image {
@@ -59,7 +59,7 @@ component SettingsNavItem inherits Rectangle {
         y: 8px;
         width: 16px;
         height: 16px;
-        source: @image-url("../../../cozi-ui/assets/icons/about.svg");
+        source: @image-url("../../assets/icons/about.svg");
         colorize: root.selected ? (Theme.dark ? #25a9e0ff : Theme.luminous) : Theme.textSecondary;
     }
     if (root.icon == "settings"): Image {
@@ -67,7 +67,7 @@ component SettingsNavItem inherits Rectangle {
         y: 8px;
         width: 16px;
         height: 16px;
-        source: @image-url("../../../cozi-ui/assets/icons/general.svg");
+        source: @image-url("../../assets/icons/general.svg");
         colorize: root.selected ? (Theme.dark ? #25a9e0ff : Theme.luminous) : Theme.textSecondary;
     }
     if (root.icon == "advanced"): Image {
@@ -75,7 +75,7 @@ component SettingsNavItem inherits Rectangle {
         y: 8px;
         width: 16px;
         height: 16px;
-        source: @image-url("../../../cozi-ui/assets/icons/advanced.svg");
+        source: @image-url("../../assets/icons/advanced.svg");
         colorize: root.selected ? (Theme.dark ? #25a9e0ff : Theme.luminous) : Theme.textSecondary;
     }
 
@@ -324,7 +324,7 @@ export component SettingsPage inherits Rectangle {
             y: 8px;
             width: 16px;
             height: 16px;
-            source: @image-url("../../../cozi-ui/assets/icons/search.svg");
+            source: @image-url("../../assets/icons/search.svg");
             colorize: Theme.textSecondary;
         }
         if (root.search-query == ""): Text {

@@ -1,8 +1,8 @@
-import { Theme } from "../../../cozi-theme/ui/theme.slint";
-import { MediaSummary } from "../../../cozi-ui/ui/models.slint";
-import { MediaCard } from "../../../cozi-ui/ui/components/media_card.slint";
-import { SkeletonBlock } from "../../../cozi-ui/ui/components/skeleton_block.slint";
-import { SkeletonMediaCard } from "../../../cozi-ui/ui/components/skeleton_media_card.slint";
+import { Theme } from "../theme.slint";
+import { MediaSummary } from "../models.slint";
+import { MediaCard } from "../components/media_card.slint";
+import { SkeletonBlock } from "../components/skeleton_block.slint";
+import { SkeletonMediaCard } from "../components/skeleton_media_card.slint";
 
 component SearchFilter inherits Rectangle {
     in property <string> label;
@@ -165,7 +165,7 @@ component PopularSearchCard inherits Rectangle {
     Image {
         x: parent.width - 24px;
         y: (parent.height - self.height) / 2;
-        source: @image-url("../../../cozi-ui/assets/icons/chevron-right.svg");
+        source: @image-url("../../assets/icons/chevron-right.svg");
         width: 12px;
         height: 16px;
         colorize: Theme.textSecondary;
