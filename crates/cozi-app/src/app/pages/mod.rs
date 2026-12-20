@@ -1,8 +1,10 @@
 mod anime;
-mod details;
+pub(super) mod details;
 mod home;
 mod movies;
-mod settings;
+pub(super) mod onboarding;
+pub(super) mod search;
+pub(super) mod settings;
 mod tv;
 
 use cozi_core::{MediaKind, Shelf};
