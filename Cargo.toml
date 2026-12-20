@@ -89,4 +89,5 @@ cozi-enrichers = { path = "crates/cozi-providers/enrichers" }
 cozi-images = { path = "crates/cozi-images" }
 
 cozi-engine = { path = "crates/cozi-engine" }
+cozi-theme = { path = "crates/cozi-theme" }
 cozi-ui = { path = "crates/cozi-ui" }

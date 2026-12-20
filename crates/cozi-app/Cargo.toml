@@ -12,7 +12,7 @@ path = "src/main.rs"
 [dependencies]
 cozi-core.workspace = true
 cozi-engine.workspace = true
-
+cozi-theme.workspace = true
 cozi-ui.workspace = true
 directories.workspace = true
 serde.workspace = true

@@ -10,6 +10,7 @@ use cozi_core::{
     WatchProviderSummary,
 };
 use cozi_engine::{Engine, EngineHandle};
+use cozi_theme::ThemeTokens;
 use cozi_ui::*;
 use slint::winit_030::WinitWindowAccessor;
 use slint::{Image, Model, ModelRc, Timer, TimerMode, VecModel};
@@ -154,6 +155,30 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     event_loop_result?;
     Ok(())
+}
+
+fn apply_theme(ui: &MainWindow, dark: bool) {
+    let tokens = ThemeTokens::for_mode(dark);
+    let theme = ui.global::<Theme>();
+    theme.set_luminous(color_from_rgb(tokens.luminous));
+    theme.set_bgCanvas(color_from_rgb(tokens.bg_canvas));
+    theme.set_bgSurface(color_from_rgb(tokens.bg_surface));
+    theme.set_bgElevated(color_from_rgb(tokens.bg_elevated));
+    theme.set_borderSubtle(color_from_rgb(tokens.border_subtle));
+    theme.set_textPrimary(color_from_rgb(tokens.text_primary));
+    theme.set_textSecondary(color_from_rgb(tokens.text_secondary));
+    theme.set_accentPrimary(color_from_rgb(tokens.accent_primary));
+    theme.set_accentHover(color_from_rgb(tokens.accent_hover));
+    theme.set_accentDeep(color_from_rgb(tokens.accent_deep));
+    theme.set_accentWarm(color_from_rgb(tokens.accent_warm));
+}
+
+fn color_from_rgb(rgb: u32) -> slint::Color {
+    slint::Color::from_rgb_u8(
+        ((rgb >> 16) & 0xff) as u8,
+        ((rgb >> 8) & 0xff) as u8,
+        (rgb & 0xff) as u8,
+    )
 }
 
 fn connect_callbacks(ui: &MainWindow, controller: &Rc<std::cell::RefCell<AppState>>) {
@@ -2498,6 +2523,7 @@ impl AppState {
         ui.set_onboarding_loading(self.onboarding_loading);
         ui.set_onboarding_error(self.onboarding_error.clone().unwrap_or_default().into());
         ui.set_dark_mode(self.system_dark);
+        apply_theme(ui, self.system_dark);
         ui.set_follows_system(self.follows_system);
         ui.set_landscape_cards(self.landscape_cards);
         ui.set_image_quality_high(self.preferences.image_quality == ImageQuality::High);
