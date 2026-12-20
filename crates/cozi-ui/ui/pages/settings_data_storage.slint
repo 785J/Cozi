@@ -1,0 +1,72 @@
+import { Theme } from "../theme.slint";
+import { SettingRow, SettingsActionButton } from "../components/setting_row.slint";
+
+export component SettingsDataStorageSection inherits VerticalLayout {
+    in property <string> cache-stats;
+    callback settings-export-requested();
+    callback settings-import-requested();
+    callback clear-cache-requested();
+    callback delete-user-data-requested();
+
+            width: 100%;
+            spacing: 0px;
+            SettingRow {
+                width: 100%;
+                height: 68px;
+                cross-axis-alignment: center;
+                Text {
+                    width: 100%;
+                    height: 100%;
+                    text: root.cache-stats;
+                    color: Theme.textSecondary;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+            SettingRow {
+                width: 100%;
+                height: 88px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text { width: 100%; height: 22px; text: "Settings backup"; color: Theme.textPrimary; font-size: 13px; font-weight: 550; vertical-alignment: center; }
+                    Text { width: 100%; height: 40px; text: "Export or import preferences as JSON. API keys are never included."; color: Theme.textSecondary; font-size: 12px; wrap: word-wrap; }
+                }
+                SettingsActionButton { label: "Export JSON"; clicked => { root.settings-export-requested(); } }
+                SettingsActionButton { label: "Import JSON"; clicked => { root.settings-import-requested(); } }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+            SettingRow {
+                width: 100%;
+                height: 88px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text { width: 100%; height: 22px; text: "Catalog and image cache"; color: Theme.textPrimary; font-size: 13px; font-weight: 550; vertical-alignment: center; }
+                    Text { width: 100%; height: 40px; text: "Cached catalogs are saved automatically and can be downloaded again."; color: Theme.textSecondary; font-size: 12px; wrap: word-wrap; }
+                }
+                SettingsActionButton { label: "Clear cache"; clicked => { root.clear-cache-requested(); } }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+            SettingRow {
+                width: 100%;
+                height: 88px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    Text { width: 100%; height: 22px; text: "Personal data"; color: Theme.textPrimary; font-size: 13px; font-weight: 550; vertical-alignment: center; }
+                    Text { width: 100%; height: 40px; text: "Delete the discovery profile, library, watch progress, and personal overrides."; color: Theme.textSecondary; font-size: 12px; wrap: word-wrap; }
+                }
+                SettingsActionButton { label: "Delete data"; clicked => { root.delete-user-data-requested(); } }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+        
+}

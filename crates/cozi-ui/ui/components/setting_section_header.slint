@@ -1,0 +1,34 @@
+import { Theme } from "../theme.slint";
+
+export component SettingSectionHeader inherits VerticalLayout {
+    in property <string> selected-section;
+    width: 100%;
+    height: 78px;
+    spacing: 0px;
+
+    Text {
+        width: 100%;
+        height: 40px;
+        text: root.selected-section;
+        color: Theme.textPrimary;
+        font-size: 24px;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+    Text {
+        width: 100%;
+        height: 38px;
+        text: root.selected-section == "General" ? "Manage everyday behavior and keyboard shortcuts."
+            : root.selected-section == "Appearance" ? "Choose how Cozi looks on this device."
+            : root.selected-section == "Catalog" ? "Adjust the way movie and series artwork is presented."
+            : root.selected-section == "Services" ? "Use your own provider keys; saved credentials stay hidden."
+            : root.selected-section == "Personalization" ? "Tune recommendations to your languages, genres, and favorites."
+            : root.selected-section == "Data" ? "Manage settings, local catalog caches, and personal data."
+            : root.selected-section == "Performance" ? "Balance image quality and resource use for this device."
+            : "Information about this Cozi installation.";
+        color: Theme.textSecondary;
+        font-size: 13px;
+        vertical-alignment: top;
+        wrap: word-wrap;
+    }
+}

@@ -1,0 +1,60 @@
+import { Theme } from "../theme.slint";
+import { SettingRow, SettingsActionButton } from "../components/setting_row.slint";
+import { SettingChoice, SettingSegmented } from "../components/setting_segmented.slint";
+
+export component SettingsPerformanceSection inherits VerticalLayout {
+    in property <int> worker-threads;
+    in property <int> bitmap-ram-cap-mib;
+    callback performance-settings-changed(int, int);
+
+            width: 100%;
+            spacing: 0px;
+            SettingRow {
+                width: 100%;
+                height: 100px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    spacing: 4px;
+                    Text { width: 100%; height: 22px; text: "Engine worker threads"; color: Theme.textPrimary; font-size: 13px; font-weight: 550; vertical-alignment: center; }
+                    Text { width: 100%; height: 48px; text: "More workers may improve throughput and use more CPU. Applies after restart."; color: Theme.textSecondary; font-size: 12px; wrap: word-wrap; }
+                }
+                SettingSegmented {
+                    width: 176px;
+                    height: 100%;
+                    spacing: 4px;
+                    cross-axis-alignment: center;
+                    SettingChoice { width: 40px; label: "1"; selected: root.worker-threads == 1; clicked => { root.performance-settings-changed(1, root.bitmap-ram-cap-mib); } }
+                    SettingChoice { width: 40px; label: "2"; selected: root.worker-threads == 2; clicked => { root.performance-settings-changed(2, root.bitmap-ram-cap-mib); } }
+                    SettingChoice { width: 40px; label: "4"; selected: root.worker-threads == 4; clicked => { root.performance-settings-changed(4, root.bitmap-ram-cap-mib); } }
+                    SettingChoice { width: 40px; label: "8"; selected: root.worker-threads == 8; clicked => { root.performance-settings-changed(8, root.bitmap-ram-cap-mib); } }
+                }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+            SettingRow {
+                width: 100%;
+                height: 100px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    spacing: 4px;
+                    Text { width: 100%; height: 22px; text: "Decoded image memory"; color: Theme.textPrimary; font-size: 13px; font-weight: 550; vertical-alignment: center; }
+                    Text { width: 100%; height: 48px; text: "Sets the engine image-cache budget. Larger values help high-quality artwork; applies after restart."; color: Theme.textSecondary; font-size: 12px; wrap: word-wrap; }
+                }
+                SettingSegmented {
+                    width: 176px;
+                    height: 100%;
+                    spacing: 4px;
+                    cross-axis-alignment: center;
+                    SettingChoice { width: 52px; label: "16M"; selected: root.bitmap-ram-cap-mib == 16; clicked => { root.performance-settings-changed(root.worker-threads, 16); } }
+                    SettingChoice { width: 52px; label: "32M"; selected: root.bitmap-ram-cap-mib == 32; clicked => { root.performance-settings-changed(root.worker-threads, 32); } }
+                    SettingChoice { width: 52px; label: "64M"; selected: root.bitmap-ram-cap-mib == 64; clicked => { root.performance-settings-changed(root.worker-threads, 64); } }
+                }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+        
+}

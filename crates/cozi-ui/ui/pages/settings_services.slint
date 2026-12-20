@@ -1,0 +1,75 @@
+import { Theme } from "../theme.slint";
+import { ServiceKeyRow } from "../components/service_key_row.slint";
+
+export component SettingsServicesSection inherits VerticalLayout {
+    in property <bool> tmdb-key-configured;
+    in property <bool> tmdb-backup-configured;
+    in property <bool> trakt-key-configured;
+    in property <bool> mdblist-key-configured;
+    in property <bool> tvdb-key-configured;
+    in property <bool> fanart-key-configured;
+    in property <bool> omdb-key-configured;
+    in property <bool> anilist-key-configured;
+    callback service-secret-save-requested(string, string);
+
+            width: 100%;
+            spacing: 0px;
+            Text {
+                width: 100%;
+                height: 40px;
+                text: "Environment variables override saved keys while set. Keys are stored locally in the OS config directory.";
+                color: Theme.textSecondary;
+                font-size: 11px;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+            ServiceKeyRow {
+                label: "TMDB Read Access Token";
+                env-name: "TMDB_API_KEY";
+                configured: root.tmdb-key-configured;
+                save-requested(name, value) => { root.service-secret-save-requested(name, value); }
+            }
+            ServiceKeyRow {
+                label: "TMDB backup API key";
+                env-name: "TMDB_API_KEY_BACKUP";
+                configured: root.tmdb-backup-configured;
+                save-requested(name, value) => { root.service-secret-save-requested(name, value); }
+            }
+            ServiceKeyRow {
+                label: "Trakt client ID";
+                env-name: "TRAKT_CLIENT_ID";
+                configured: root.trakt-key-configured;
+                save-requested(name, value) => { root.service-secret-save-requested(name, value); }
+            }
+            ServiceKeyRow {
+                label: "MDBList API key";
+                env-name: "MDBLIST_API_KEY";
+                configured: root.mdblist-key-configured;
+                save-requested(name, value) => { root.service-secret-save-requested(name, value); }
+            }
+            ServiceKeyRow {
+                label: "TVDB API key";
+                env-name: "TVDB_API_KEY";
+                configured: root.tvdb-key-configured;
+                save-requested(name, value) => { root.service-secret-save-requested(name, value); }
+            }
+            ServiceKeyRow {
+                label: "Fanart API key";
+                env-name: "FANART_API_KEY";
+                configured: root.fanart-key-configured;
+                save-requested(name, value) => { root.service-secret-save-requested(name, value); }
+            }
+            ServiceKeyRow {
+                label: "OMDb API key";
+                env-name: "OMDB_API_KEY";
+                configured: root.omdb-key-configured;
+                save-requested(name, value) => { root.service-secret-save-requested(name, value); }
+            }
+            ServiceKeyRow {
+                label: "AniList client ID";
+                env-name: "ANILIST_CLIENT_ID";
+                configured: root.anilist-key-configured;
+                save-requested(name, value) => { root.service-secret-save-requested(name, value); }
+            }
+        
+}

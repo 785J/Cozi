@@ -1,0 +1,66 @@
+import { Theme } from "../theme.slint";
+import { SettingRow, SettingsActionButton } from "../components/setting_row.slint";
+import { SettingChoice, SettingSegmented } from "../components/setting_segmented.slint";
+
+export component SettingsThemesSection inherits VerticalLayout {
+    in property <bool> dark-mode;
+    in property <bool> follows-system;
+    callback theme-mode-changed(bool);
+    callback follow-system-requested();
+
+            width: 100%;
+            spacing: 0px;
+            SettingRow {
+                width: 100%;
+                height: 80px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    min-width: 0px;
+                    spacing: 5px;
+                    Text {
+                        width: 100%;
+                        height: 22px;
+                        text: "Theme mode";
+                        color: Theme.textPrimary;
+                        font-size: 13px;
+                        font-weight: 550;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        width: 100%;
+                        height: 40px;
+                        text: "Use the system appearance or select a fixed light or dark theme.";
+                        color: Theme.textSecondary;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+                SettingSegmented {
+                    width: 248px;
+                    height: 100%;
+                    spacing: 4px;
+                    cross-axis-alignment: center;
+                    SettingChoice {
+                        width: 88px;
+                        label: "System";
+                        selected: root.follows-system;
+                        clicked => { root.follow-system-requested(); }
+                    }
+                    SettingChoice {
+                        width: 76px;
+                        label: "Light";
+                        selected: !root.follows-system && !root.dark-mode;
+                        clicked => { root.theme-mode-changed(false); }
+                    }
+                    SettingChoice {
+                        width: 76px;
+                        label: "Dark";
+                        selected: !root.follows-system && root.dark-mode;
+                        clicked => { root.theme-mode-changed(true); }
+                    }
+                }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+        
+}

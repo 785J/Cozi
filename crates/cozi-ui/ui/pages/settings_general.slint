@@ -1,0 +1,66 @@
+import { Theme } from "../theme.slint";
+import { SettingRow, SettingsActionButton } from "../components/setting_row.slint";
+import { SettingToggle } from "../components/setting_toggle.slint";
+
+export component SettingsGeneralSection inherits VerticalLayout {
+    in property <bool> search-shortcut-enabled;
+    callback search-shortcut-enabled-changed(bool);
+    callback reset-settings-requested();
+
+            width: 100%;
+            spacing: 0px;
+            SettingRow {
+                width: 100%;
+                height: 88px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    min-width: 0px;
+                    spacing: 5px;
+                    Text {
+                        width: 100%;
+                        height: 22px;
+                        text: "Keyboard shortcuts";
+                        color: Theme.textPrimary;
+                        font-size: 13px;
+                        font-weight: 550;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        width: 100%;
+                        height: 38px;
+                        text: "Use the platform search shortcut; Escape returns from Search.";
+                        color: Theme.textSecondary;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+                HorizontalLayout {
+                    width: 360px;
+                    height: 100%;
+                    spacing: 8px;
+                    cross-axis-alignment: center;
+                    Text {
+                        width: 120px;
+                        height: 100%;
+                        text: "Ctrl+K / ⌘K  Search\nEsc  Back";
+                        color: Theme.textSecondary;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    SettingToggle {
+                        width: 96px;
+                        enabled: root.search-shortcut-enabled;
+                        clicked(enabled) => { root.search-shortcut-enabled-changed(enabled); }
+                    }
+                    SettingsActionButton {
+                        width: 128px;
+                        label: "Reset defaults";
+                        clicked => { root.reset-settings-requested(); }
+                    }
+                }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+        
+}

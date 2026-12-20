@@ -1,0 +1,106 @@
+import { Theme } from "../theme.slint";
+import { SettingRow, SettingsActionButton } from "../components/setting_row.slint";
+import { SettingChoice, SettingSegmented } from "../components/setting_segmented.slint";
+
+export component SettingsArtworkSection inherits VerticalLayout {
+    in property <bool> landscape-cards;
+    in property <bool> image-quality-high;
+    callback card-layout-changed(bool);
+    callback image-quality-changed(bool);
+
+            width: 100%;
+            spacing: 0px;
+            SettingRow {
+                width: 100%;
+                height: 80px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    min-width: 0px;
+                    spacing: 5px;
+                    Text {
+                        width: 100%;
+                        height: 22px;
+                        text: "Artwork layout";
+                        color: Theme.textPrimary;
+                        font-size: 13px;
+                        font-weight: 550;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        width: 100%;
+                        height: 40px;
+                        text: "Choose the shape used for movie and series cards.";
+                        color: Theme.textSecondary;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+                SettingSegmented {
+                    width: 188px;
+                    height: 100%;
+                    spacing: 4px;
+                    cross-axis-alignment: center;
+                    SettingChoice {
+                        width: 92px;
+                        label: "Portrait";
+                        selected: !root.landscape-cards;
+                        clicked => { root.card-layout-changed(false); }
+                    }
+                    SettingChoice {
+                        width: 92px;
+                        label: "Landscape";
+                        selected: root.landscape-cards;
+                        clicked => { root.card-layout-changed(true); }
+                    }
+                }
+            }
+            SettingRow {
+                width: 100%;
+                height: 80px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    spacing: 4px;
+                    Text {
+                        width: 100%;
+                        height: 22px;
+                        text: "Image quality";
+                        color: Theme.textPrimary;
+                        font-size: 13px;
+                        font-weight: 550;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        width: 100%;
+                        height: 38px;
+                        text: "High quality requests larger artwork and uses more bandwidth and memory.";
+                        color: Theme.textSecondary;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+                SettingSegmented {
+                    width: 188px;
+                    height: 100%;
+                    spacing: 4px;
+                    cross-axis-alignment: center;
+                    SettingChoice {
+                        width: 92px;
+                        label: "Standard";
+                        selected: !root.image-quality-high;
+                        clicked => { root.image-quality-changed(false); }
+                    }
+                    SettingChoice {
+                        width: 92px;
+                        label: "High";
+                        selected: root.image-quality-high;
+                        clicked => { root.image-quality-changed(true); }
+                    }
+                }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+        
+}

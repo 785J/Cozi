@@ -1,0 +1,99 @@
+import { Theme } from "../theme.slint";
+import { SettingsActionButton } from "setting_row.slint";
+
+export component ServiceKeyRow inherits Rectangle {
+    in property <string> label;
+    in property <string> env-name;
+    in property <bool> configured: false;
+    in-out property <string> secret-value: "";
+    callback save-requested(string, string);
+
+    width: 100%;
+    height: 72px;
+    background: transparent;
+
+    HorizontalLayout {
+        width: 100%;
+        height: parent.height - 1px;
+        spacing: 24px;
+        cross-axis-alignment: center;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            spacing: 3px;
+            Text {
+                width: 100%;
+                height: 20px;
+                text: root.label;
+                color: Theme.textPrimary;
+                font-size: 13px;
+                font-weight: 550;
+                vertical-alignment: center;
+            }
+            Text {
+                width: 100%;
+                height: 18px;
+                text: root.configured ? root.env-name + "  ·  Configured" : root.env-name + "  ·  Not configured";
+                color: Theme.textSecondary;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            width: min(420px, parent.width * 0.55);
+            height: 44px;
+            spacing: 12px;
+            cross-axis-alignment: center;
+            Rectangle {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                height: 42px;
+                background: transparent;
+                if (root.secret-value == ""): Text {
+                    x: 8px;
+                    y: 0;
+                    width: parent.width - 16px;
+                    height: 40px;
+                    text: "Enter your own key";
+                    color: Theme.textSecondary;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                TextInput {
+                    x: 8px;
+                    y: 0;
+                    width: parent.width - 16px;
+                    height: 40px;
+                    text <=> root.secret-value;
+                    input-type: password;
+                    color: Theme.textPrimary;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    x: 0;
+                    y: 41px;
+                    width: 100%;
+                    height: 1px;
+                    background: Theme.borderSubtle;
+                }
+            }
+            SettingsActionButton {
+                width: 92px;
+                label: "Save key";
+                clicked => {
+                    let value = root.secret-value;
+                    root.secret-value = "";
+                    root.save-requested(root.env-name, value);
+                }
+            }
+        }
+    }
+    Rectangle {
+        x: 0;
+        y: parent.height - 1px;
+        width: 100%;
+        height: 1px;
+        background: Theme.borderSubtle;
+    }
+}

@@ -1,0 +1,56 @@
+import { Theme } from "../theme.slint";
+import { SettingRow, SettingsActionButton } from "../components/setting_row.slint";
+
+export component SettingsDiscoveryProfileSection inherits VerticalLayout {
+    callback onboarding-requested();
+    callback profile-export-requested();
+    callback profile-import-requested();
+
+            width: 100%;
+            spacing: 0px;
+            SettingRow {
+                width: 100%;
+                height: 88px;
+                spacing: 20px;
+                cross-axis-alignment: center;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    spacing: 5px;
+                    Text {
+                        width: 100%;
+                        height: 22px;
+                        text: "Discovery profile";
+                        color: Theme.textPrimary;
+                        font-size: 13px;
+                        font-weight: 550;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        width: 100%;
+                        height: 40px;
+                        text: "Edit your languages, genres, favorite people, and seed titles.";
+                        color: Theme.textSecondary;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+                SettingsActionButton {
+                    width: 116px;
+                    label: "Edit profile";
+                    clicked => { root.onboarding-requested(); }
+                }
+                SettingsActionButton {
+                    width: 92px;
+                    label: "Export";
+                    clicked => { root.profile-export-requested(); }
+                }
+                SettingsActionButton {
+                    width: 92px;
+                    label: "Import";
+                    clicked => { root.profile-import-requested(); }
+                }
+            }
+            Rectangle { width: 100%; height: 1px; background: Theme.borderSubtle; }
+        
+}
