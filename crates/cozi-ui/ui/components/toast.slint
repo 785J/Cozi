@@ -1,0 +1,38 @@
+import { Theme } from "../theme.slint";
+
+export component Toast inherits Rectangle {
+    in property <string> message: "";
+    in property <length> window-width: 1280px;
+    in property <length> window-height: 800px;
+
+    x: max(76px, root.window-width - 372px);
+    y: root.window-height - 76px;
+    width: min(340px, root.window-width - 96px);
+    height: 52px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.borderSubtle;
+    background: Theme.bgElevated;
+    drop-shadow-color: #00000080;
+    drop-shadow-blur: 16px;
+    Image {
+        x: 16px;
+        y: 17px;
+        width: 18px;
+        height: 18px;
+        source: @image-url("../assets/icons/info.svg");
+        colorize: Theme.luminous;
+    }
+    Text {
+        x: 46px;
+        y: 0;
+        width: parent.width - 62px;
+        height: 100%;
+        text: root.message;
+        color: Theme.textPrimary;
+        font-size: 13px;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+}

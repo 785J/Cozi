@@ -1,0 +1,89 @@
+import { Theme } from "../theme.slint";
+import { Sidebar } from "sidebar.slint";
+import { TopBar } from "top_bar.slint";
+
+export component AppChrome inherits Rectangle {
+    in property <string> active-page: "Home";
+    in-out property <string> search-return-page: "Home";
+    in-out property <bool> quick-search-visible: false;
+    in-out property <string> quick-search-query: "";
+    in-out property <string> search-query: "";
+    in property <bool> window-maximized: false;
+    in property <bool> native-maximize-hovered: false;
+    in property <bool> custom-titlebar: false;
+    callback page-selected(string);
+    callback quick-search-activity();
+    callback quick-search-dismissed();
+    callback search-requested(string);
+    callback search-committed(string);
+    callback minimize-requested();
+    callback maximize-requested();
+    callback close-requested();
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 112px;
+        height: 100%;
+        background: @linear-gradient(90deg, Theme.bgCanvas.with-alpha(Theme.dark ? 0.96 : 0.12) 0%, Theme.bgCanvas.with-alpha(0) 100%);
+        Sidebar {
+            x: 0;
+            y: 0;
+            height: parent.height;
+            active-tab: root.active-page;
+            navigation-requested(page) => {
+                if (page != "Search") {
+                    root.search-return-page = page;
+                }
+                root.page-selected(page);
+            }
+        }
+    }
+
+    TopBar {
+        x: 0;
+        y: 0;
+        maximized: root.window-maximized;
+        native-maximize-hovered: root.native-maximize-hovered;
+        custom-titlebar: root.custom-titlebar;
+        search-center-offset: 38px;
+        show-search: root.active-page == "Search"
+            || root.active-page == "Home"
+            || root.quick-search-visible;
+        search-open: root.quick-search-visible;
+        search-query: root.quick-search-visible ? root.quick-search-query : root.search-query;
+        search-open-requested => {
+            if (root.active-page != "Search") {
+                root.search-return-page = root.active-page;
+            }
+            root.quick-search-query = root.active-page == "Search" ? root.search-query : "";
+            root.quick-search-visible = true;
+            root.quick-search-activity();
+        }
+        search-query-changed(query) => {
+            root.quick-search-query = query;
+            if (root.active-page == "Search") {
+                root.search-query = query;
+                root.search-requested(query);
+            }
+        }
+        search-activity => { root.quick-search-activity(); }
+        search-dismissed => {
+            root.quick-search-visible = false;
+            root.quick-search-query = "";
+            root.quick-search-dismissed();
+        }
+        search-submitted(query) => {
+            root.quick-search-visible = false;
+            root.quick-search-query = "";
+            root.quick-search-dismissed();
+            root.search-query = query;
+            root.search-requested(query);
+            root.search-committed(query);
+            root.page-selected("Search");
+        }
+        minimize-requested => { root.minimize-requested(); }
+        maximize-requested => { root.maximize-requested(); }
+        close-requested => { root.close-requested(); }
+    }
+}

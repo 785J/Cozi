@@ -1,0 +1,67 @@
+import { Theme } from "../theme.slint";
+import { ContinueSummary } from "../models.slint";
+import { ContinueCard } from "continue_card.slint";
+
+export component ContinueHistoryRail inherits Rectangle {
+    in property <[ContinueSummary]> items: [];
+    in property <float> skeleton-phase: 0.4;
+    callback play-requested(string);
+
+    private property <length> card-width: min(342px, max(260px, root.width * 0.28));
+    private property <length> card-height: card-width * 9 / 16;
+
+    width: 100%;
+    height: 44px + card-height;
+    background: transparent;
+    clip: false;
+
+    Text {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 34px;
+        text: "Continue Watching";
+        color: Theme.textPrimary;
+        font-size: 24px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+
+    flick := Flickable {
+        x: 0;
+        y: 44px;
+        width: 100%;
+        height: root.card-height;
+        content-width: max(
+            self.width,
+            root.items.length * (root.card-width + 14px) - 14px
+        );
+        content-height: root.card-height;
+        interactive: true;
+
+        HorizontalLayout {
+            width: max(
+                parent.width,
+                root.items.length * (root.card-width + 14px) - 14px
+            );
+            height: parent.height;
+            spacing: 14px;
+            for item in root.items: ContinueCard {
+                item: item;
+                card-width: root.card-width;
+                card-height: root.card-height;
+                skeleton-phase: root.skeleton-phase;
+                play-requested(id) => { root.play-requested(id); }
+                scroll-requested(delta) => {
+                    flick.content-x = min(
+                        0px,
+                        max(
+                            -(flick.content-width - flick.width),
+                            flick.content-x + delta
+                        )
+                    );
+                }
+            }
+        }
+    }
+}

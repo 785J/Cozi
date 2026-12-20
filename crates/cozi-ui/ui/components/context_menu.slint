@@ -1,0 +1,70 @@
+export component AppContextMenu inherits ContextMenuArea {
+    in property <string> active-page: "Home";
+    in-out property <string> search-return-page: "Home";
+    in-out property <string> quick-search-query: "";
+    in-out property <bool> quick-search-visible: false;
+    callback quick-search-activity();
+    callback refresh-requested();
+    callback refresh-all-requested();
+    callback page-selected(string);
+    callback clear-search-history-requested();
+
+    Menu {
+        MenuItem {
+            title: "Search";
+            icon: @image-url("../assets/icons/search.svg");
+            activated => {
+                if (root.active-page != "Search") {
+                    root.search-return-page = root.active-page;
+                }
+                root.quick-search-query = "";
+                root.quick-search-visible = true;
+                root.quick-search-activity();
+            }
+        }
+        MenuSeparator {}
+        MenuItem {
+            title: "Refresh home";
+            icon: @image-url("../assets/icons/home.svg");
+            activated => { root.refresh-requested(); }
+        }
+        MenuItem {
+            title: "Refresh all data";
+            icon: @image-url("../assets/icons/sparkles.svg");
+            activated => { root.refresh-all-requested(); }
+        }
+        MenuSeparator {}
+        MenuItem {
+            title: "Home";
+            icon: @image-url("../assets/icons/home.svg");
+            activated => { root.page-selected("Home"); }
+        }
+        MenuItem {
+            title: "Movies";
+            icon: @image-url("../assets/icons/clapperboard.svg");
+            activated => { root.page-selected("Movies"); }
+        }
+        MenuItem {
+            title: "Series";
+            icon: @image-url("../assets/icons/tv.svg");
+            activated => { root.page-selected("TV"); }
+        }
+        MenuItem {
+            title: "Anime";
+            icon: @image-url("../assets/icons/anime.svg");
+            activated => { root.page-selected("Anime"); }
+        }
+        MenuSeparator {}
+        MenuItem {
+            title: "Settings";
+            icon: @image-url("../assets/icons/settings.svg");
+            activated => { root.page-selected("Settings"); }
+        }
+        MenuSeparator {}
+        MenuItem {
+            title: "Clear search history";
+            icon: @image-url("../assets/icons/search.svg");
+            activated => { root.clear-search-history-requested(); }
+        }
+    }
+}

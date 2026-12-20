@@ -1,0 +1,140 @@
+import { Theme } from "../theme.slint";
+import { WatchProviderModel } from "../models.slint";
+
+export component WatchProviderRail inherits Rectangle {
+    in property <[WatchProviderModel]> items: [];
+    in property <int> selected-provider-id: 0;
+    callback provider-selected(int);
+
+    private property <length> item-width: 128px;
+    private property <length> item-height: 142px;
+
+    width: 100%;
+    height: 184px;
+    background: transparent;
+    clip: false;
+
+    Text {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 32px;
+        text: "Browse by Provider";
+        color: Theme.textPrimary;
+        font-size: 24px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+    if (root.selected-provider-id != 0): Text {
+        x: max(0px, parent.width - 100px);
+        y: 0;
+        width: min(100px, parent.width);
+        height: 32px;
+        text: "Show all";
+        color: Theme.luminous;
+        font-size: 12px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    if (root.selected-provider-id != 0): TouchArea {
+        x: max(0px, parent.width - 108px);
+        y: 0;
+        width: min(108px, parent.width);
+        height: 32px;
+        mouse-cursor: pointer;
+        clicked => { root.provider-selected(0); }
+    }
+
+    flick := Flickable {
+        x: 0;
+        y: 42px;
+        width: 100%;
+        height: root.item-height;
+        content-width: max(
+            self.width,
+            root.items.length * (root.item-width + 10px) - 10px
+        );
+        content-height: root.item-height;
+        interactive: true;
+
+        HorizontalLayout {
+            width: max(
+                parent.width,
+                root.items.length * (root.item-width + 10px) - 10px
+            );
+            height: parent.height;
+            spacing: 10px;
+            for provider in root.items: Rectangle {
+                width: root.item-width;
+                height: root.item-height;
+                background: transparent;
+
+                Rectangle {
+                    x: 23px;
+                    y: 4px;
+                    width: 82px;
+                    height: 82px;
+                    border-radius: 16px;
+                    background: Theme.bgSurface;
+                    clip: true;
+
+                    if (provider.has-logo): Image {
+                        width: 100%;
+                        height: 100%;
+                        source: provider.logo;
+                        image-fit: contain;
+                    }
+                    if (!provider.has-logo): Text {
+                        width: 100%;
+                        height: 100%;
+                        text: "···";
+                        color: Theme.textSecondary;
+                        font-size: 18px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                if (root.selected-provider-id == provider.id): Rectangle {
+                    x: 52px;
+                    y: 90px;
+                    width: 24px;
+                    height: 2px;
+                    border-radius: 1px;
+                    background: Theme.luminous;
+                }
+
+                Text {
+                    x: 0;
+                    y: 98px;
+                    width: root.item-width;
+                    height: 38px;
+                    text: provider.name;
+                    color: root.selected-provider-id == provider.id ? Theme.textPrimary : Theme.textSecondary;
+                    font-size: 12px;
+                    font-weight: root.selected-provider-id == provider.id ? 700 : 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+
+                TouchArea {
+                    width: 100%;
+                    height: 100%;
+                    mouse-cursor: pointer;
+                    scroll-event(event) => {
+                        flick.content-x = min(
+                            0px,
+                            max(
+                                -(flick.content-width - flick.width),
+                                flick.content-x + event.delta-y
+                            )
+                        );
+                        return accept;
+                    }
+                    clicked => { root.provider-selected(provider.id); }
+                }
+            }
+        }
+    }
+}

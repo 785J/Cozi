@@ -1,0 +1,91 @@
+import { Theme } from "../theme.slint";
+import { SkeletonBlock } from "../components/skeleton_block.slint";
+
+export component DetailsPage inherits VerticalLayout {
+    in property <float> skeleton-phase: 0.4;
+    in property <bool> details-loading: false;
+    in property <bool> has-detail: false;
+    in property <string> detail-title: "";
+    in property <string> detail-metadata: "";
+    in property <string> detail-genres: "";
+    in property <string> detail-overview: "";
+    in property <string> detail-cast: "";
+    in property <length> window-width: 1280px;
+    in property <length> window-height: 800px;
+
+    x: 76px + max(0px, (root.window-width - 76px - self.width) / 2);
+    width: min(900px, max(0px, root.window-width - 100px));
+    padding-top: max(24px, min(72px, root.window-height * 0.12));
+    spacing: max(8px, min(14px, root.window-width * 0.015));
+    if (root.details-loading): SkeletonBlock {
+        width: min(420px, parent.width * 0.72);
+        height: 34px;
+        corner-radius: 8px;
+        phase: root.skeleton-phase;
+    }
+    if (root.details-loading): SkeletonBlock {
+        width: min(240px, parent.width * 0.5);
+        height: 14px;
+        corner-radius: 7px;
+        phase: root.skeleton-phase;
+    }
+    if (root.details-loading): SkeletonBlock {
+        width: 100%;
+        height: 96px;
+        corner-radius: 8px;
+        phase: root.skeleton-phase;
+    }
+    if (root.details-loading): SkeletonBlock {
+        width: min(620px, parent.width * 0.8);
+        height: 14px;
+        corner-radius: 7px;
+        phase: root.skeleton-phase;
+    }
+    if (!root.details-loading): Text {
+        width: 100%;
+        min-width: 0px;
+        text: root.has-detail ? root.detail-title : "Choose a title";
+        color: Theme.textPrimary;
+        font-size: min(30px, max(20px, root.window-width * 0.035));
+        font-weight: 700;
+        max-lines: 3;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+    if (!root.details-loading): Text {
+        width: 100%;
+        min-width: 0px;
+        text: root.has-detail ? root.detail-metadata : "Select a title from a catalog to load its details.";
+        color: Theme.textSecondary;
+        font-size: min(13px, max(11px, root.window-width * 0.016));
+        max-lines: 2;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+    if (!root.details-loading && root.has-detail && root.detail-genres != ""): Text {
+        width: 100%;
+        min-width: 0px;
+        text: root.detail-genres;
+        color: Theme.textPrimary;
+        font-size: 13px;
+        max-lines: 2;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+    if (!root.details-loading && root.has-detail): Text {
+        width: 100%;
+        min-width: 0px;
+        text: root.detail-overview;
+        color: Theme.textSecondary;
+        font-size: min(14px, max(12px, root.window-width * 0.017));
+        wrap: word-wrap;
+    }
+    if (!root.details-loading && root.has-detail && root.detail-cast != ""): Text {
+        width: 100%;
+        min-width: 0px;
+        text: "Cast  ·  " + root.detail-cast;
+        color: Theme.textSecondary;
+        font-size: min(13px, max(11px, root.window-width * 0.016));
+        wrap: word-wrap;
+    }
+}

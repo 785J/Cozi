@@ -1,0 +1,282 @@
+import { Theme } from "../theme.slint";
+import { ContinueSummary, GenreOption, MediaSummary, ShelfModel, WatchProviderModel } from "../models.slint";
+import { ContinueCard } from "continue_card.slint";
+import { ContinueHistoryRail } from "continue_history_rail.slint";
+import { DetailsPage } from "../pages/details.slint";
+import { GenreChip } from "genre_chip.slint";
+import { HeroBanner } from "hero_banner.slint";
+import { HeroLoadingSkeleton } from "hero_loading_skeleton.slint";
+import { MediaRail } from "media_rail.slint";
+import { SkeletonBlock } from "skeleton_block.slint";
+import { SkeletonMediaCard } from "skeleton_media_card.slint";
+import { WatchProviderRail } from "watch_provider_rail.slint";
+
+export component CatalogPage inherits Rectangle {
+    in property <string> active-page: "Home";
+    in property <[ShelfModel]> shelves: [];
+    in property <[WatchProviderModel]> watch-providers: [];
+    in property <int> selected-watch-provider: 0;
+    in property <[ContinueSummary]> continue-items: [];
+    in property <MediaSummary> featured-item;
+    in property <bool> has-featured: false;
+    in property <bool> catalog-hero-loading: false;
+    in property <length> hero-height: 520px;
+    in property <int> active-slide: 0;
+    in property <int> total-slides: 1;
+    in property <int> hero-transition-id: 0;
+    in property <[bool]> slide-indicators: [];
+    in property <image> previous-hero-backdrop;
+    in property <bool> has-previous-hero-backdrop: false;
+    in property <float> skeleton-phase: 0.4;
+    in property <string> page-title: "";
+    in property <string> page-description: "";
+    in property <length> heading-top: 72px;
+    in property <bool> has-status: false;
+    in property <string> status-text: "";
+    in property <[GenreOption]> genres: [];
+    in property <string> selected-genre: "";
+    in property <bool> content-loading: false;
+    in property <bool> landscape-cards: false;
+    in property <bool> details-loading: false;
+    in property <bool> has-detail: false;
+    in property <string> detail-title: "";
+    in property <string> detail-metadata: "";
+    in property <string> detail-genres: "";
+    in property <string> detail-overview: "";
+    in property <string> detail-cast: "";
+    in-out property <string> search-return-page: "Home";
+    in-out property <string> search-query: "";
+    callback page-selected(string);
+    callback genre-selected(string);
+    callback watch-provider-selected(int);
+    callback search-requested(string);
+    callback search-committed(string);
+    callback image-info-requested(string);
+    callback add-requested(string);
+    callback play-requested(string);
+    callback details-requested(string);
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: 100%;
+            height: 100%;
+            background: transparent;
+            clip: true;
+
+            Flickable {
+                x: 0;
+                y: 0;
+                width: 100%;
+                height: 100%;
+                visible: root.active-page != "Search" && root.active-page != "Onboarding" && root.active-page != "Settings";
+                content-height: page-content.height;
+
+                page-content := VerticalLayout {
+                    width: parent.width;
+                    min-width: 0px;
+                    height: max(parent.height, 900px + root.shelves.length * (root.landscape-cards ? 190px : 360px));
+                    spacing: 0px;
+
+                    if (root.has-featured || root.catalog-hero-loading): Rectangle {
+                        width: parent.width;
+                        height: root.hero-height;
+                        background: transparent;
+                        clip: false;
+
+                        if (root.has-featured): HeroBanner {
+                            x: 0;
+                            y: 0;
+                            width: 100%;
+                            item: root.featured-item;
+                            hero-height: root.hero-height;
+                            active-index: root.active-slide;
+                            total-slides: root.total-slides;
+                            transition-id: root.hero-transition-id;
+                            slide-indicators: root.slide-indicators;
+                            previous-backdrop: root.previous-hero-backdrop;
+                            has-previous-backdrop: root.has-previous-hero-backdrop;
+                            skeleton-phase: root.skeleton-phase;
+                            backdrop-loading: root.featured-item.backdrop-loading;
+                            play-requested(id) => { root.play-requested(id); }
+                            details-requested(id) => { root.details-requested(id); }
+                        }
+
+                        if (!root.has-featured && root.catalog-hero-loading): HeroLoadingSkeleton {
+                            x: 0;
+                            y: 0;
+                            width: 100%;
+                            hero-height: root.hero-height;
+                            phase: root.skeleton-phase;
+                        }
+                    }
+
+                    if (root.page-title != ""): VerticalLayout {
+                        width: parent.width;
+                        height: root.heading-top + 56px;
+                        padding-left: 76px;
+                        padding-right: 24px;
+                        padding-top: root.heading-top;
+                        spacing: 5px;
+                        Text {
+                            text: root.page-title;
+                            min-width: 0px;
+                            color: Theme.textPrimary;
+                            font-size: 24px;
+                            font-weight: 600;
+                        }
+                        Text {
+                            text: root.page-description;
+                            min-width: 0px;
+                            color: Theme.textSecondary;
+                            font-size: 13px;
+                            overflow: elide;
+                        }
+                    }
+
+                    if (root.has-status): Rectangle {
+                        width: parent.width;
+                        height: 76px;
+                        background: transparent;
+                        Rectangle {
+                            x: 76px;
+                            y: 16px;
+                            width: parent.width - 100px;
+                            height: 60px;
+                            border-radius: 9px;
+                            border-width: 1px;
+                            border-color: Theme.borderSubtle;
+                            background: Theme.bgElevated;
+                            Text {
+                                x: 14px;
+                                y: 0;
+                                width: parent.width - 28px;
+                                height: 100%;
+                                text: root.status-text;
+                                color: Theme.textPrimary;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    if (root.active-page == "Home" && root.watch-providers.length > 0): VerticalLayout {
+                        width: parent.width;
+                        padding-left: 76px;
+                        padding-right: 24px;
+                        WatchProviderRail {
+                            width: 100%;
+                            items: root.watch-providers;
+                            selected-provider-id: root.selected-watch-provider;
+                            provider-selected(id) => { root.watch-provider-selected(id); }
+                        }
+                    }
+
+                    if (root.genres.length > 0): Flickable {
+                        width: parent.width;
+                        height: 46px;
+                        interactive: true;
+                        Rectangle {
+                            x: 76px;
+                            width: max(parent.width - 100px, root.genres.length * 120px);
+                            height: 46px;
+                            background: transparent;
+                            HorizontalLayout {
+                                x: 0;
+                                y: 12px;
+                                width: parent.width;
+                                height: 32px;
+                                spacing: 8px;
+                                for genre in root.genres: GenreChip {
+                                    genre: genre;
+                                    selected: genre.id == root.selected-genre;
+                                    clicked(id) => { root.genre-selected(id); }
+                                }
+                            }
+                        }
+                    }
+
+                    if (root.content-loading): VerticalLayout {
+                        width: parent.width;
+                        padding-left: 76px;
+                        padding-right: 24px;
+                        padding-top: 12px;
+                        padding-bottom: 24px;
+                        spacing: 20px;
+
+                        for row in 2: VerticalLayout {
+                            width: 100%;
+                            height: root.landscape-cards ? 178px : 296px;
+                            spacing: 10px;
+                            SkeletonBlock {
+                                width: 176px;
+                                height: 18px;
+                                corner-radius: 9px;
+                                phase: root.skeleton-phase;
+                            }
+                            HorizontalLayout {
+                                width: 100%;
+                                height: root.landscape-cards ? 140px : 264px;
+                                spacing: 10px;
+                                for index in 5: SkeletonMediaCard {
+                                    card-width: min(190px, (parent.width - 40px) / 5);
+                                    landscape: root.landscape-cards;
+                                    phase: root.skeleton-phase;
+                                }
+                            }
+                        }
+                    }
+
+                    if (root.shelves.length > 0): VerticalLayout {
+                        width: parent.width;
+                        padding-left: 76px;
+                        padding-right: 24px;
+                        padding-bottom: 24px;
+                        spacing: 24px;
+                        if (root.active-page == "Home" && root.selected-watch-provider == 0 && root.continue-items.length > 0): ContinueHistoryRail {
+                            width: 100%;
+                            items: root.continue-items;
+                            skeleton-phase: root.skeleton-phase;
+                            play-requested(id) => { root.play-requested(id); }
+                        }
+                        for shelf in root.shelves: MediaRail {
+                            shelf: shelf;
+                            landscape-cards: root.landscape-cards;
+                            skeleton-phase: root.skeleton-phase;
+                            info-requested(id) => { root.image-info-requested(id); }
+                            add-requested(id) => { root.add-requested(id); }
+                            play-requested(id) => { root.play-requested(id); }
+                            search-requested(query) => {
+                                if (root.active-page != "Search") {
+                                    root.search-return-page = root.active-page;
+                                }
+                                root.search-query = query;
+                                root.search-requested(query);
+                                root.search-committed(query);
+                                root.page-selected("Search");
+                            }
+                        }
+                    }
+
+
+                    if (root.active-page == "Details"): DetailsPage {
+                        window-width: root.width;
+                        window-height: root.height;
+                        skeleton-phase: root.skeleton-phase;
+                        details-loading: root.details-loading;
+                        has-detail: root.has-detail;
+                        detail-title: root.detail-title;
+                        detail-metadata: root.detail-metadata;
+                        detail-genres: root.detail-genres;
+                        detail-overview: root.detail-overview;
+                        detail-cast: root.detail-cast;
+                    }
+
+
+                }
+            }
+        }
+
+}

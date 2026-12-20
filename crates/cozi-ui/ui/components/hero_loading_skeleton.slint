@@ -1,0 +1,55 @@
+import { SkeletonBlock } from "skeleton_block.slint";
+
+export component HeroLoadingSkeleton inherits Rectangle {
+    in property <length> hero-height: 520px;
+    in property <float> phase: 0.4;
+
+    width: 100%;
+    height: root.hero-height;
+    background: transparent;
+    clip: false;
+
+    SkeletonBlock {
+        width: 100%;
+        height: root.hero-height;
+        corner-radius: 0px;
+        phase: root.phase;
+    }
+
+    SkeletonBlock {
+        x: 76px;
+        y: root.hero-height * 0.48;
+        width: min(420px, max(200px, root.width * 0.3));
+        height: min(82px, max(54px, root.hero-height * 0.14));
+        corner-radius: 8px;
+        phase: root.phase;
+    }
+
+    SkeletonBlock {
+        x: 76px;
+        y: root.hero-height * 0.62;
+        width: min(240px, max(160px, root.width * 0.2));
+        height: 14px;
+        corner-radius: 7px;
+        phase: root.phase;
+    }
+
+    SkeletonBlock {
+        x: 76px;
+        y: root.hero-height * 0.68;
+        width: min(440px, max(220px, root.width * 0.32));
+        height: min(54px, max(40px, root.hero-height * 0.09));
+        corner-radius: 8px;
+        phase: root.phase;
+    }
+
+    SkeletonBlock {
+        x: 76px;
+        y: root.hero-height * 0.8;
+        width: 114px;
+        height: 44px;
+        corner-radius: 22px;
+        phase: root.phase;
+    }
+
+}

@@ -1,0 +1,34 @@
+import { Theme } from "../theme.slint";
+import { GenreOption } from "../models.slint";
+
+export component GenreChip inherits Rectangle {
+    in property <GenreOption> genre;
+    in property <bool> selected: false;
+    in-out property <bool> hovered: false;
+    callback clicked(string);
+
+    width: root.genre.width;
+    height: 32px;
+    border-radius: 16px;
+    border-width: 1px;
+    border-color: Theme.borderSubtle;
+    background: root.selected || root.hovered ? Theme.bgElevated : transparent;
+
+    Text {
+        width: 100%;
+        height: 100%;
+        text: root.genre.label;
+        color: root.selected ? Theme.textPrimary : Theme.textSecondary;
+        font-size: 12px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        width: 100%;
+        height: 100%;
+        mouse-cursor: pointer;
+        changed has-hover => { root.hovered = self.has-hover; }
+        clicked => { root.clicked(root.genre.id); }
+    }
+}
